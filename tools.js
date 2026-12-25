@@ -4,7 +4,8 @@ import { MOST_STICKERS, dress, el, stamp, sticker, stickerFace } from './pieces.
 import { SETS, SITES, fetchPicture, findPhotos, findStickers, loadStickers, makeSticker, pasted } from './imports.js';
 import { readMediaFile } from './media.js';
 import { restyle, selectedSticker, stick } from './sticking.js';
-import { draft, drawPiece, takeMedia } from './composer.js';
+import { draft, drawPiece, redress, takeMedia } from './composer.js';
+import { GLIDE, isCalm } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 48;
@@ -13,8 +14,10 @@ const press = (props, ...inside) => el('button', { type: 'button', ...props }, .
 const say = (text) => { $('compose-error').textContent = text; };
 
 function change(what) {
+  const artwork = draft.paperArt ?? null;
   Object.assign(draft, what, { touched: true });
-  drawPiece();
+  if (draft.paperArt === artwork) redress('stamp' in what);
+  else drawPiece();
   showTools();
 }
 
@@ -240,7 +243,8 @@ function colours(all, any, chosen, use) {
   return { row, show };
 }
 
-const shows = [];
+// What each tool does to show the choices of the moment. Only the open one needs to.
+const shows = { words: [], paper: [], pens: [], stamps: [] };
 
 /* ---------- Words ---------- */
 
@@ -276,7 +280,7 @@ function wordsPanel() {
       return phrase;
     }));
   };
-  shows.push(show);
+  shows.words.push(show);
   return [el('div', { className: 'finder-row' }, own, button), pens.row, inks.row, phrases];
 }
 
@@ -300,7 +304,7 @@ function paperPanel() {
     return button;
   }));
   const tints = colours(TINTS, 'Any colour of paper', () => draft.tint || TINTS.Cream, (tint) => change({ tint }));
-  shows.push(() => {
+  shows.paper.push(() => {
     tints.show();
     for (const button of prints.children) {
       button.ariaPressed = String(!draft.paperArt && button.dataset.name === draft.paper);
@@ -313,27 +317,55 @@ function paperPanel() {
 function penPanel() {
   const pens = penRow(() => draft.pen, (pen) => change({ pen }));
   const inks = colours(INKS, 'Any colour of ink', () => draft.ink, (ink) => change({ ink }));
-  shows.push(pens.show, inks.show);
+  shows.pens.push(pens.show, inks.show);
   return [pens.row, inks.row];
 }
 
 /* ---------- The tray ---------- */
 
-export function showTools() {
-  if ($('write').hidden) return;
-  for (const show of shows) show();
+shows.stamps.push(() => {
   $('tool-stamps').querySelector('.now span').replaceChildren(stamp(draft.stamp, draft.stampArt));
   for (const button of $('tool-stamps').querySelectorAll('[data-name]')) button.ariaPressed = String(!draft.stampArt && button.dataset.name === draft.stamp);
+});
+
+const openTab = () => $('tool-tabs').querySelector('[aria-expanded="true"]');
+export function showTools() {
+  if ($('write').hidden) return;
+  for (const show of shows[openTab()?.dataset.tool] ?? []) show();
 }
 
+// On a phone the tray slides up from the bottom edge, and back down again.
+const isDrawer = () => getComputedStyle($('tools')).position === 'sticky';
 function openTool(next) {
-  for (const tab of $('tool-tabs').children) {
-    const open = tab.dataset.tool === next && tab.ariaExpanded !== 'true';
-    tab.ariaExpanded = String(open);
-    $(`tool-${tab.dataset.tool}`).hidden = !open;
-    if (open) $('tool-panels').scrollTop = 0;
+  const [tray, panels] = [$('tools'), $('tool-panels')];
+  const before = $('tool-tabs').getBoundingClientRect().top;
+  const wasOpen = !panels.hidden;
+  tray.getAnimations().forEach((animation) => animation.cancel());
+  for (const tab of $('tool-tabs').children) tab.ariaExpanded = String(tab.dataset.tool === next && tab.ariaExpanded !== 'true');
+  const open = openTab()?.dataset.tool;
+  const settle = () => {
+    for (const tab of $('tool-tabs').children) $(`tool-${tab.dataset.tool}`).hidden = tab.dataset.tool !== open;
+    panels.hidden = !open;
+    panels.scrollTop = 0;
+  };
+  if (!open && isDrawer() && !isCalm() && tray.getBoundingClientRect().bottom > innerHeight - 40) {
+    tray.animate([{ transform: 'none' }, { transform: `translateY(${panels.offsetHeight}px)` }], { duration: 200, easing: GLIDE }).onfinish = settle;
+    return;
   }
-  $('tool-panels').hidden = !$('tool-tabs').querySelector('[aria-expanded="true"]');
+  settle();
+  showTools();
+  if (isCalm()) return;
+  const moved = before - $('tool-tabs').getBoundingClientRect().top;
+  if (isDrawer() && Math.abs(moved) > 1) tray.animate([{ transform: `translateY(${moved}px)` }, { transform: 'none' }], { duration: 320, easing: GLIDE });
+  if (open && wasOpen) $(`tool-${open}`).animate([{ opacity: 0 }, { opacity: 1 }], { duration: 140, easing: 'ease-out' });
+}
+
+// On a phone the tray would cover the paper. Bring the paper up, so every choice can be seen on it.
+function pickTool(tool) {
+  openTool(tool);
+  const paper = $('desk').getBoundingClientRect();
+  const hidden = isDrawer() && (innerHeight - $('tools').offsetHeight - paper.top < 150 || paper.bottom < 100);
+  if (openTab() && hidden) $('desk').scrollIntoView({ block: 'start', behavior: isCalm() ? 'auto' : 'smooth' });
 }
 
 const bringIn = (file) => (file.type.startsWith('video/') ? takeMedia(file) : take.sticker(file))
@@ -348,12 +380,10 @@ export function startTools() {
   $('tool-photo').append(finder('photo'));
   $('tool-tabs').addEventListener('click', ({ target }) => {
     const { tool } = target.closest('button')?.dataset ?? {};
-    if (!tool) return;
-    openTool(tool);
-    // On a phone the tray would cover the paper. Bring the paper up, so every choice can be seen on it.
-    const [paper, tray] = [$('desk').getBoundingClientRect(), $('tools').getBoundingClientRect()];
-    const hidden = getComputedStyle($('tools')).position === 'sticky' && (tray.top - paper.top < 150 || paper.bottom < 100);
-    if (!$('tool-panels').hidden && hidden) $('desk').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    if (tool) pickTool(tool);
+  });
+  $('desk').addEventListener('click', ({ target }) => {
+    if (target.closest('.postal button') && openTab()?.dataset.tool !== 'stamps') pickTool('stamps');
   });
   if (matchMedia('(min-width: 60rem)').matches) openTool('stickers');
 
@@ -370,7 +400,8 @@ export function startTools() {
   document.addEventListener('drop', (event) => {
     if (event.target.closest?.('input, textarea') && !event.dataTransfer.files.length) return;
     event.preventDefault();
-    const [dropped] = event.dataTransfer.files;
-    if (!$('write').hidden && !$('composer').inert && /^(image|video)\//.test(dropped?.type)) bringIn(dropped);
+    const dropped = [...event.dataTransfer.files].filter(({ type }) => /^(image|video)\//.test(type));
+    if ($('write').hidden || $('composer').inert) return;
+    dropped.reduce((earlier, file) => earlier.then(() => bringIn(file)), Promise.resolve());
   });
 }

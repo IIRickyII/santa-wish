@@ -4,8 +4,43 @@ import { OCCASIONS } from './occasions.js';
 
 const OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
+export const GLIDE = 'cubic-bezier(0.32, 0.72, 0, 1)';
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 export const isCalm = () => calm.matches;
+
+// Pictures are unpacked before something moves, or the movement would wait for them halfway.
+export const settled = (node) => Promise.race([
+  Promise.all([...node.querySelectorAll('img')].map((image) => image.decode().catch(() => {}))),
+  new Promise((resolve) => { setTimeout(resolve, 100); }),
+]);
+
+// Crossfades from the page as it is to the page after `change`. Browsers that can't do this simply show the new page.
+export function swap(change) {
+  if (isCalm() || document.hidden || !document.startViewTransition) return void change();
+  document.startViewTransition(change).ready.catch(() => {}); // a newer change may overtake this one
+}
+
+// Where `node` would have to be to lie on top of `spot`, with their top edges together.
+function over(node, spot) {
+  const box = node.getBoundingClientRect();
+  const scale = spot.width / box.width;
+  const x = spot.left + spot.width / 2 - box.left - box.width / 2;
+  const y = spot.top + (box.height * scale) / 2 - box.top - box.height / 2;
+  return `translate(${x}px, ${y}px) scale(${scale})`;
+}
+
+export const layOver = (node, spot) => { if (!isCalm()) node.style.transform = over(node, spot); };
+
+const done = (animation) => animation.finished.catch(() => {});
+export const appear = (dialog) => done(dialog.animate([{ opacity: 0 }, { opacity: 1 }], { duration: isCalm() ? 0 : 160, easing: 'ease-out' }));
+
+// A letter grows out of the small one that was tapped, and goes back to it.
+export const rise = (piece, spot) => (isCalm() ? undefined : done(piece.animate([{ transform: over(piece, spot) }, { transform: 'none' }], { duration: 380, easing: GLIDE })));
+export function sink(dialog, piece, spot) {
+  if (isCalm()) return undefined;
+  if (piece && spot) piece.animate([{ transform: 'none' }, { transform: over(piece, spot) }], { duration: 260, easing: GLIDE, fill: 'forwards' });
+  return done(dialog.animate([{ opacity: 1 }, { opacity: spot ? 1 : 0, offset: 0.35 }, { opacity: 0 }], { duration: spot ? 240 : 160, easing: 'ease-out', fill: 'forwards' }));
+}
 
 function envelope(post) {
   const parts = { front: envelopeFront(post), lining: el('span'), pocket: el('span'), flap: el('span') };
@@ -63,10 +98,9 @@ const TURN = 'perspective(1100px)';
 const turnAway = [{ transform: `${TURN} rotateY(0deg)` }, { transform: `${TURN} rotateY(90deg)` }];
 const turnIn = [{ transform: `${TURN} rotateY(-90deg)` }, { transform: `${TURN} rotateY(0deg)` }];
 const flapOpen = [
-  { transform: `${TURN} rotateX(0deg)`, backgroundColor: 'var(--envelope-flap)' },
-  { transform: `${TURN} rotateX(90deg)`, backgroundColor: 'var(--envelope-flap)', offset: 0.5, easing: OUT },
-  { transform: `${TURN} rotateX(90deg)`, backgroundColor: 'var(--envelope-lining)', offset: 0.501 },
-  { transform: `${TURN} rotateX(180deg)`, backgroundColor: 'var(--envelope-lining)' },
+  { transform: `${TURN} rotateX(0deg)` },
+  { transform: `${TURN} rotateX(90deg)`, offset: 0.5, easing: OUT },
+  { transform: `${TURN} rotateX(180deg)` },
 ];
 
 const clear = (piece, parts) => {
@@ -75,7 +109,7 @@ const clear = (piece, parts) => {
   piece.classList.remove('travelling');
 };
 
-export async function openEnvelope(stage, piece, post) {
+export async function openEnvelope(stage, piece, post, spot) {
   if (isCalm()) {
     await piece.animate([{ opacity: 0 }, { opacity: 1 }], 200).finished.catch(() => {});
     return;
@@ -101,8 +135,8 @@ export async function openEnvelope(stage, piece, post) {
     piece.append(roll);
   }
 
-  await play(front, [{ transform: 'translateY(24px)', opacity: 0 }, { transform: 'none', opacity: 1 }], 260);
-  await pause(220);
+  await play(front, [{ transform: over(front, spot) }, { transform: 'none' }], 380, GLIDE);
+  await pause(100);
   await play(front, turnAway, 170, 'cubic-bezier(0.5, 0, 0.9, 0.7)');
   front.style.visibility = 'hidden';
   back.forEach((node) => { node.style.visibility = ''; });
@@ -134,7 +168,8 @@ export async function openEnvelope(stage, piece, post) {
   end();
 }
 
-export async function sendEnvelope(stage, piece, post) {
+// `spot` is where the letter lay while it was written.
+export async function sendEnvelope(stage, piece, post, spot) {
   if (isCalm()) {
     await piece.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).finished.catch(() => {});
     return;
@@ -143,16 +178,18 @@ export async function sendEnvelope(stage, piece, post) {
   const { front, lining, pocket, flap } = parts;
   const back = [lining, pocket, flap];
   stage.append(...back, front);
+  piece.style.transform = '';
   const at = places(piece, front);
+  const from = over(piece, spot);
   piece.classList.add('travelling', 'out');
   front.style.visibility = 'hidden';
   flap.classList.add('open');
   const { play, pause, end } = director(stage);
 
-  play(flap, [flapOpen[3], flapOpen[3]], 1);
+  play(flap, [flapOpen.at(-1), flapOpen.at(-1)], 1);
   await Promise.all([
     play(back, [{ translate: '0 60vh', opacity: 0 }, { translate: '0 0', opacity: 1 }], 520),
-    play(piece, [{ transform: at.full }, { transform: at.risen }], 520, IN_OUT),
+    play(piece, [{ transform: from }, { transform: at.risen }], 520, IN_OUT),
   ]);
   piece.classList.remove('out');
   await play(piece, [{ transform: at.risen }, { transform: at.inside }], 340, IN_OUT);

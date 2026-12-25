@@ -6,6 +6,7 @@ import { partIds } from './letterbox.js';
 
 export const LIMIT = 20;
 export const MOST_STICKERS = 150; // one locked letter has room for about this many
+export const MOST_MEDIA = 9;
 export const FORMATS = {
   letter: { name: 'Letter', max: 3000 },
   postcard: { name: 'Postcard', max: 220 },
@@ -87,7 +88,8 @@ function readSticker(raw) {
 }
 
 // Every stored file that belongs to something that was sent.
-export const filesOf = (raw) => [raw.media?.file, raw.media?.preview, raw.stampArt?.file, raw.paperArt?.file, ...(Array.isArray(raw.stickers) ? raw.stickers : []).map((one) => one?.art?.file), ...(Array.isArray(raw.files) ? raw.files : [])]
+const mediaIn = (raw) => [raw.media, ...(Array.isArray(raw.more) ? raw.more : [])]; // the first photo or video, then the others
+export const filesOf = (raw) => [...mediaIn(raw).flatMap((one) => [one?.file, one?.preview]), raw.stampArt?.file, raw.paperArt?.file, ...(Array.isArray(raw.stickers) ? raw.stickers : []).map((one) => one?.art?.file), ...(Array.isArray(raw.files) ? raw.files : [])]
   .filter((plan) => parts(plan).length);
 
 // Letters from the first, Christmas-only version have type "wish" and none of the newer details.
@@ -106,6 +108,7 @@ export function readPost(raw, me) {
     link: string(raw.link),
     stamp: oneOf(raw.stamp, STAMPS, OCCASIONS[occasion].stamp),
     stampArt: readArt(raw.stampArt),
+    stamped: raw.stamped === true, // earlier letters had their stamp on the envelope only
     paper: oneOf(raw.paper, Object.keys(PAPERS), 'lined'),
     tint: colour(raw.tint),
     paperArt: readArt(raw.paperArt),
@@ -113,7 +116,7 @@ export function readPost(raw, me) {
     ink: colour(raw.ink),
     stickers: (Array.isArray(raw.stickers) ? raw.stickers : []).slice(0, MOST_STICKERS).flatMap(readSticker),
     files: [...filesOf(raw).flatMap(partIds), ...ids(raw.media?.parts), ...(Array.isArray(raw.media?.preview) ? ids(raw.media.preview) : [])],
-    media: readMedia(raw.media),
+    media: mediaIn(raw).map(readMedia).filter(Boolean).slice(0, MOST_MEDIA),
   };
 }
 
@@ -201,9 +204,18 @@ export const isTooFull = (node) => node.scrollHeight > node.clientHeight + 1 || 
 export function fit(node) {
   if (!node.isConnected) return;
   const [most, least] = node.dataset.fit.split(' ').map(Number);
-  let size = most;
-  do node.style.setProperty('--fit', size);
-  while (isTooFull(node) && (size -= 0.4) >= least);
+  const tooBig = (step) => {
+    node.style.setProperty('--fit', most - step * 0.4);
+    return isTooFull(node);
+  };
+  if (!tooBig(0)) return;
+  let [low, high] = [1, Math.floor((most - least) / 0.4 + 1e-6)];
+  while (low < high) { // halves the choice each time, so typing never waits for a long search
+    const middle = (low + high) >> 1;
+    if (tooBig(middle)) low = middle + 1;
+    else high = middle;
+  }
+  tooBig(low);
 }
 
 /* ---------- The piece itself ---------- */
@@ -219,12 +231,35 @@ function words(name, post, edit, { label, max, hint = '', className = '', fitTo 
   return node;
 }
 
-function mediaBox(post, className) {
-  if (!post.media) return [];
-  const box = el('div', { className: `media ${className}` });
-  box.style.setProperty('--shape', `${post.media.width} / ${post.media.height}`);
-  return [box];
+// Photos and videos. In a letter they follow the words, on a postcard or poster they form a collage.
+function pictures(post, edit, className) {
+  const count = post.media.length;
+  const boxes = post.media.map(({ width, height, video }, i) => {
+    const box = el('div', { className: `media ${className}` });
+    box.style.setProperty('--shape', `${width} / ${height}`);
+    if (edit) {
+      const off = el('button', { type: 'button', className: 'take-off', ariaLabel: `Take off ${video ? 'video' : 'picture'} ${i + 1}`, textContent: '×' });
+      off.addEventListener('click', () => edit('media', i));
+      box.append(off);
+    }
+    return box;
+  });
+  const group = el('div', { className: `pictures ${className}s` }, ...boxes);
+  const columns = Math.ceil(Math.sqrt(count));
+  group.style.setProperty('--columns', columns);
+  group.style.setProperty('--first', columns * Math.ceil(count / columns) - count + 1); // the first one fills what the last row leaves open
+  return count ? [group] : [];
 }
+const adding = (post, edit) => (edit && post.media.length < MOST_MEDIA
+  ? [el('label', { className: 'add-picture', htmlFor: 'media-file', textContent: post.media.length ? 'Add more' : 'Add photos, GIFs or videos' })] : []);
+
+// The stamp with its postmark. While you write, tapping it lets you pick another one.
+const postal = (post, edit) => el('div', { className: 'postal' },
+  edit ? el('button', { type: 'button', ariaLabel: 'Change the stamp' }, stamp(post.stamp, post.stampArt)) : el('span', {}, stamp(post.stamp, post.stampArt)),
+  postmark(post.at ?? new Date(), post.place));
+const postedFrom = (post, edit) => (edit || post.place
+  ? [el('div', { className: 'from-line' }, el('span', { textContent: 'Posted from' }), words('place', post, edit, { label: 'Posted from', max: 24, hint: 'Your town', className: 'place-line', fitTo: '6.4 2.4' }))] : []);
+const letterhead = (post, edit) => (post.stamped ? [el('div', { className: 'letterhead' }, ...postedFrom(post, edit), postal(post, edit))] : []);
 
 // `quiet` videos (postcards and posters) play like moving pictures, without sound or controls.
 export function fillMedia(box, url, video, quiet) {
@@ -232,15 +267,20 @@ export function fillMedia(box, url, video, quiet) {
     ? el('video', { src: url, playsInline: true, loop: quiet, muted: quiet, autoplay: quiet, controls: !quiet })
     : el('img', { src: url, alt: 'Attached picture', draggable: false });
   if (video && quiet) node.addEventListener('loadeddata', () => node.play().catch(() => { node.controls = true; }), { once: true }); // phones saving power don't start by themselves
-  node.addEventListener('error', () => box.replaceChildren(el('p', { className: 'media-note', textContent: `This device can’t show this ${video ? 'video' : 'picture'}.` })));
-  box.replaceChildren(node);
+  const show = (content) => {
+    box.querySelectorAll(':scope > :not(button)').forEach((old) => old.remove());
+    box.prepend(content);
+  };
+  node.addEventListener('error', () => show(el('p', { className: 'media-note', textContent: `This device can’t show this ${video ? 'video' : 'picture'}.` })));
+  show(node);
 }
 
 const builders = {
   letter: (post, edit) => [
     el('div', { className: 'paper surface' },
+      ...letterhead(post, edit),
       words('text', post, edit, { label: 'Your letter', max: FORMATS.letter.max, hint: 'Write to them here', className: 'hand ruled' }),
-      ...mediaBox(post, 'print')),
+      ...pictures(post, edit, 'print'), ...adding(post, edit)),
   ],
 
   wish: (post, edit) => {
@@ -253,6 +293,7 @@ const builders = {
     };
     return [
       el('div', { className: 'paper surface' },
+        ...letterhead(post, edit),
         el('p', { className: 'printed', textContent: 'I would love' }),
         words('text', post, edit, { label: 'I would love', max: FORMATS.wish.max, className: 'hand ruled short' }),
         ...(edit
@@ -264,28 +305,28 @@ const builders = {
         ...(!edit && href
           ? [el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: `Open on ${new URL(href).hostname.replace(/^www\./, '')}` })]
           : []),
-        ...mediaBox(post, 'print')),
+        ...pictures(post, edit, 'print'), ...adding(post, edit)),
     ];
   },
 
   postcard: (post, edit) => {
-    const front = el('div', { className: 'face front surface' }, ...mediaBox(post, 'cover'));
-    if (!post.media) front.append(lettering(OCCASIONS[post.occasion].lettering));
-    const place = words('place', post, edit, { label: 'Posted from', max: 24, hint: 'Your town', className: 'place-line', fitTo: '6.4 2.4' });
+    const front = el('div', { className: 'face front surface' }, ...pictures(post, edit, 'cover'), ...adding(post, edit));
+    if (!post.media.length) front.prepend(lettering(OCCASIONS[post.occasion].lettering));
     const back = el('div', { className: 'face back' },
       words('text', post, edit, { label: 'Your message', max: FORMATS.postcard.max, hint: 'Write your message here', className: 'hand message', fitTo: '6.4 1.6' }),
       el('div', { className: 'address' },
-        stamp(post.stamp, post.stampArt), postmark(post.at ?? new Date(), post.place),
-        ...(edit || post.place ? [el('div', { className: 'from-line' }, el('span', { textContent: 'Posted from' }), place)] : [])));
+        postal(post, edit), ...postedFrom(post, edit)));
     return [el('div', { className: 'card' }, front, back)];
   },
 
   poster: (post, edit) => [
     el('div', { className: 'sheet surface' },
-      ...(post.media ? mediaBox(post, 'cover') : [el('div', { className: 'motif' }, post.stampArt ? artImage(post.stampArt) : sticker(post.stamp))]),
+      ...(post.media.length ? [] : [el('div', { className: 'motif' }, post.stamped ? sticker(OCCASIONS[post.occasion].stamp) : post.stampArt ? artImage(post.stampArt) : sticker(post.stamp))]),
+      ...pictures(post, edit, 'cover'),
       el('div', { className: 'poster-words' },
         words('title', post, edit, { label: 'Headline', max: 60, hint: 'Your headline', className: 'headline', fitTo: '17 2.4' }),
-        ...(edit || post.text ? [words('text', post, edit, { label: 'Small print', max: FORMATS.poster.max, hint: 'A line underneath', className: 'small-print', fitTo: '5 2' })] : []))),
+        ...(edit || post.text ? [words('text', post, edit, { label: 'Small print', max: FORMATS.poster.max, hint: 'A line underneath', className: 'small-print', fitTo: '5 2' })] : [])),
+      ...(post.stamped ? [postal(post, edit)] : [])), ...adding(post, edit),
   ],
 };
 
@@ -294,12 +335,11 @@ export function dress(node, { paper = 'lined', tint, pen = 'hand', ink, paperArt
   node.dataset.paper = paper;
   node.dataset.pen = pen;
   node.classList.toggle('papered', Boolean(tint || paperArt || paper !== 'lined'));
-  if (tint) {
-    const [r, g, b] = [1, 3, 5].map((at) => (parseInt(tint.slice(at, at + 2), 16) / 255) ** 2.2);
-    node.style.setProperty('--paper', tint);
-    node.style.setProperty('--ink', 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.24 ? '#1f2a44' : '#fff6e4');
-  }
-  if (ink) node.style.setProperty('--pen-ink', ink);
+  const [r, g, b] = [1, 3, 5].map((at) => (parseInt(tint?.slice(at, at + 2), 16) / 255) ** 2.2);
+  const dark = 0.2126 * r + 0.7152 * g + 0.0722 * b <= 0.24;
+  node.style.setProperty('--paper', tint || null); // null takes an earlier colour off again
+  node.style.setProperty('--ink', tint ? (dark ? '#fff6e4' : '#1f2a44') : null);
+  node.style.setProperty('--pen-ink', ink || null);
 }
 
 export function buildPiece(post, edit) {
@@ -309,7 +349,7 @@ export function buildPiece(post, edit) {
   dress(piece, post);
   if (post.paperArt) {
     piece.classList.add('pictured');
-    const sheets = post.format === 'postcard' ? (post.media ? [] : ['.front']) : post.format === 'poster' ? (post.media ? [] : ['.sheet']) : ['.paper'];
+    const sheets = post.format === 'postcard' ? (post.media.length ? [] : ['.front']) : post.format === 'poster' ? (post.media.length ? [] : ['.sheet']) : ['.paper'];
     for (const sheet of sheets) piece.querySelector(sheet).prepend(artImage(post.paperArt, 'paper-art'));
   }
   const layer = el('div', { className: 'stickers' });
@@ -344,15 +384,16 @@ export function buildTile(post) {
   tile.dataset.occasion = post.occasion;
   dress(tile, post);
   const line = post.format === 'poster' ? post.title || post.text : post.text;
-  if (post.media && (post.format === 'postcard' || post.format === 'poster' || !line)) {
+  const count = post.media.length;
+  if (count && (post.format === 'postcard' || post.format === 'poster' || !line)) {
     tile.append(el('span', { className: 'tile-picture' }));
-    if (post.media.video) tile.append(el('span', { className: 'tile-video', textContent: 'Video' }));
+    if (count > 1 || post.media[0].video) tile.append(el('span', { className: 'tile-video', textContent: count > 1 ? `+${count - 1}` : 'Video' }));
   } else if (post.format === 'postcard') {
     tile.append(lettering(OCCASIONS[post.occasion].lettering));
   } else {
     tile.append(el('span', { className: 'tile-words', textContent: line }));
   }
-  if (post.media && !tile.querySelector('.tile-picture')) tile.append(el('span', { className: 'tile-picture tile-print' }));
+  if (count && !tile.querySelector('.tile-picture')) tile.append(el('span', { className: 'tile-picture tile-print' }));
   for (const one of post.stickers.filter(({ name }) => name && !name.endsWith('-tape')).slice(-2)) tile.append(el('span', { className: 'tile-sticker' }, sticker(one.name)));
   return tile;
 }

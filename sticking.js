@@ -49,7 +49,7 @@ export const selectedSticker = () => selected?.one;
 function redraw(changed) {
   keepInside(changed.one);
   placeSticker(changed.node, changed.one);
-  if (changed === selected && !held) placeHandle(changed);
+  if (changed === selected) placeHandle(changed);
 }
 
 export function restyle(changes) {
@@ -69,8 +69,17 @@ function takeHold() {
   held.from = { ...measure(points()), one: { ...held.one } };
 }
 
+// While it is held, a sticker is only shifted, turned and scaled as a finished picture. That never makes the paper wait.
+function shift() {
+  const { node, one, start } = held;
+  keepInside(one);
+  node.style.translate = `calc(-50% + ${((one.x - start.x) / 100) * start.wide}px) calc(-50% + ${(one.down - start.down) * start.unit}px)`;
+  node.style.rotate = `${one.turn}deg`;
+  node.style.scale = one.size / start.size;
+}
+
 function press(event, target, pivot) {
-  held = { ...target, pivot, fingers: new Map([[event.pointerId, { x: event.clientX, y: event.clientY }]]) };
+  held = { ...target, pivot, start: { ...target.one, wide: layer.clientWidth, unit: unit() }, fingers: new Map([[event.pointerId, { x: event.clientX, y: event.clientY }]]) };
   held.node.setPointerCapture(event.pointerId);
   held.node.classList.add('held');
   piece.classList.add('pinching');
@@ -87,10 +96,10 @@ function follow(event) {
     one.turn = from.one.turn + ((now.angle - from.angle + 540) % 360) - 180;
   }
   if (!held.pivot) {
-    one.x = from.one.x + ((now.x - from.x) / layer.clientWidth) * 100;
-    one.down = from.one.down + (now.y - from.y) / unit();
+    one.x = from.one.x + ((now.x - from.x) / held.start.wide) * 100;
+    one.down = from.one.down + (now.y - from.y) / held.start.unit;
   }
-  redraw(held);
+  shift();
 }
 
 function letGo(event) {
@@ -100,6 +109,8 @@ function letGo(event) {
     return;
   }
   held.node.classList.remove('held');
+  Object.assign(held.node.style, { translate: '', scale: '' });
+  placeSticker(held.node, held.one);
   piece.classList.remove('pinching');
   held = null;
   if (selected) placeHandle(selected);
@@ -188,7 +199,8 @@ function freeSpot() {
   const box = area();
   const top = Math.max(0, -box.top) / unit() + 9;
   const bottom = Math.max(top, (Math.min(box.bottom, floor) - box.top) / unit() - 9);
-  const lines = writing().map((line) => ({ left: (line.left - box.left) / unit(), right: (line.right - box.left) / unit(), top: (line.top - box.top) / unit(), bottom: (line.bottom - box.top) / unit() }));
+  const taken = [...layer.parentElement.querySelectorAll('.postal, .postmark, .from-line, .add-picture')].map((node) => node.getBoundingClientRect());
+  const lines = [...writing(), ...taken].map((line) => ({ left: (line.left - box.left) / unit(), right: (line.right - box.left) / unit(), top: (line.top - box.top) / unit(), bottom: (line.bottom - box.top) / unit() }));
   const toWords = (x, down) => Math.min(...lines.map(({ left, right, top: high, bottom: low }) => Math.hypot(Math.max(left - x, 0, x - right), Math.max(high - down, 0, down - low))));
   let best = { room: -1 };
   for (let down = top; down <= bottom; down += 6) {

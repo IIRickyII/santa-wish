@@ -91,7 +91,7 @@
             <button type="button" data-tool="paper" aria-expanded="false" aria-controls="tool-paper">Paper</button>
             <button type="button" data-tool="pens" aria-expanded="false" aria-controls="tool-pens">Pen</button>
             <button type="button" data-tool="stamps" aria-expanded="false" aria-controls="tool-stamps">Stamp</button>
-            <button type="button" data-tool="photo" aria-expanded="false" aria-controls="tool-photo">Photo</button>
+            <button type="button" data-tool="photo" aria-expanded="false" aria-controls="tool-photo">Photos</button>
           </div>
           <div class="tool-panels" id="tool-panels" hidden>
             <div class="tool" id="tool-stickers" hidden></div>
@@ -101,8 +101,7 @@
             <div class="tool" id="tool-stamps" hidden></div>
             <div class="tool" id="tool-photo" hidden>
               <div class="media-row">
-                <label class="file"><input type="file" id="media-file" accept="image/*,video/*"><span id="media-label">Add a photo, GIF or video</span></label>
-                <button type="button" class="quiet" id="media-remove" hidden>Take it off</button>
+                <label class="file"><input type="file" id="media-file" accept="image/*,video/*" multiple><span id="media-label">Add photos, GIFs or videos</span></label>
               </div>
               <p class="note" id="media-hint" hidden>On postcards and posters, videos play like moving pictures, without sound.</p>
             </div>

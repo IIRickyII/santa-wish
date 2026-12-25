@@ -1,38 +1,52 @@
 // Making something to send: you write, stick and stamp directly on the real thing.
 import { OCCASIONS, SANTA } from './occasions.js';
-import { FORMATS, LIMIT, buildPiece, el, fillMedia, fitAll, isTooFull, postmark, readLink, sticker } from './pieces.js';
+import { FORMATS, LIMIT, MOST_MEDIA, buildPiece, dress, el, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js';
 import { layStickers, startSticking } from './sticking.js';
 import { showTools, startTools } from './tools.js';
 import { readMediaFile } from './media.js';
 import { planParts } from './letterbox.js';
+import { GLIDE, isCalm, settled, swap } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', place: '', price: '', link: '', stamp: OCCASIONS[occasion].stamp, stampArt: null,
-  paper: 'lined', tint: '', paperArt: null, pen: 'hand', ink: '', stickers: [], media: null,
+  paper: 'lined', tint: '', paperArt: null, pen: 'hand', ink: '', stickers: [], media: [],
   plans: new Map(), sent: new Set(), receipts: [] });
 
 export let draft = blank('everyday');
 let piece;
 
-export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.price.trim() || draft.link.trim() || draft.stickers.length || draft.media);
+export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.price.trim() || draft.link.trim() || draft.stickers.length || draft.media.length);
 // Also true when only the paper, pen or occasion was chosen.
 export const isTouched = () => isStarted() || Boolean(draft.touched);
 
 /* ---------- The desk ---------- */
 
+const isCover = () => draft.format === 'postcard' || draft.format === 'poster';
+
 export function drawPiece() {
   $('compose-error').textContent = '';
-  piece = buildPiece({ ...draft, mine: true, at: new Date() }, (name, value) => {
+  piece = buildPiece({ ...draft, stamped: true, mine: true, at: new Date() }, (name, value) => {
+    if (name === 'media') return takeOff(value);
     draft[name] = name === 'place' ? value.replace(/\s+/g, ' ') : value;
     if (name === 'place') piece.querySelector('.postmark').replaceWith(postmark(new Date(), draft.place.trim()));
     if (name === 'text') drawCount();
     piece.querySelector(`[name="${name}"]`)?.removeAttribute('aria-invalid');
   });
   $('desk').replaceChildren(piece);
-  if (draft.media) fillMedia(piece.querySelector('.media'), draft.media.url, draft.media.video, draft.format === 'postcard' || draft.format === 'poster');
+  piece.querySelectorAll('.media').forEach((box, i) => fillMedia(box, draft.media[i].url, draft.media[i].video, isCover()));
   fitAll(piece);
   layStickers(piece, draft.stickers);
   drawCount();
+}
+
+// Another paper, pen or stamp changes what lies on the desk, without laying it out from scratch.
+export function redress(otherStamp) {
+  dress(piece, draft);
+  fitAll(piece);
+  if (!otherStamp) return;
+  const fresh = stamp(draft.stamp, draft.stampArt);
+  piece.querySelector('.postal .stamp').replaceWith(fresh);
+  if (!isCalm()) fresh.animate([{ scale: 1.25, opacity: 0.4 }, { scale: 1, opacity: 1 }], { duration: 200, easing: GLIDE });
 }
 
 function drawCount() {
@@ -41,21 +55,23 @@ function drawCount() {
   $('count-left').textContent = left < max * 0.15 ? (left >= 0 ? `${left} characters left` : `${-left} characters too many`) : '';
 }
 
-function drawChoices() {
+function drawChoices(behavior = 'auto') {
   for (const input of document.querySelectorAll('#composer input[type="radio"]')) input.checked = draft[input.name] === input.value;
   // The chosen occasion may be far along the row.
   const row = $('occasions');
   const [box, chosen] = [row, row.querySelector('.choice:has(:checked)')].map((node) => node.getBoundingClientRect());
-  if (chosen.left < box.left || chosen.right > box.right) row.scrollLeft += chosen.left - box.left - (box.width - chosen.width) / 2;
-  if (chosen.top < box.top || chosen.bottom > box.bottom - 24) row.scrollTop += chosen.top - box.top - 4;
-  $('media-remove').hidden = !draft.media;
-  $('media-label').textContent = draft.media ? 'Change picture or video' : 'Add a photo, GIF or video';
-  $('media-hint').hidden = !(draft.media?.video && (draft.format === 'postcard' || draft.format === 'poster'));
+  row.scrollBy({
+    left: chosen.left < box.left || chosen.right > box.right ? chosen.left - box.left - (box.width - chosen.width) / 2 : 0,
+    top: chosen.top < box.top || chosen.bottom > box.bottom - 24 ? chosen.top - box.top - 4 : 0,
+    behavior,
+  });
+  $('media-label').textContent = draft.media.length ? 'Add more photos, GIFs or videos' : 'Add photos, GIFs or videos';
+  $('media-hint').hidden = !(isCover() && draft.media.some(({ video }) => video));
 }
 
 let onLook = () => {};
-function redrawAll() {
-  drawChoices();
+function redrawAll(behavior) {
+  drawChoices(behavior);
   drawPiece();
   showTools();
   onLook(draft.occasion, draft.format === 'wish' && draft.occasion === 'christmas' ? SANTA : OCCASIONS[draft.occasion].lettering);
@@ -101,8 +117,8 @@ function findProblem() {
     const link = readLink(draft.link);
     if (link.error) return ['link', link.error];
   } else if (format === 'poster') {
-    if (!draft.title.trim() && !media) return ['title', 'Give your poster a headline or a picture first.'];
-  } else if (!text && !media && !draft.stickers.length) {
+    if (!draft.title.trim() && !media.length) return ['title', 'Give your poster a headline or a picture first.'];
+  } else if (!text && !media.length && !draft.stickers.length) {
     return ['text', `Your ${format} is still empty. Write something, or add a picture or sticker.`];
   }
   const full = [...piece.querySelectorAll('[data-fit]')].find(isTooFull);
@@ -137,35 +153,51 @@ export function packDraft() {
     ...(name && { name }), ...(words && { words, pen, ink }), ...(art && { art: packArt(art), ratio: +ratio.toFixed(3), shape }),
     x: +x.toFixed(2), down: +down.toFixed(2), size: +size.toFixed(3), turn: +(turn % 360).toFixed(1), ...(flip && { flip }),
   });
+  const [first, ...more] = media.map(({ type, width, height, blob, preview }) => ({ type, width, height, file: plan(blob), ...(preview && { preview: plan(preview) }) }));
   return {
     occasion,
+    stamped: true,
     stamp: draft.stamp,
     ...(draft.stampArt && { stampArt: packArt(draft.stampArt) }),
     paper: draft.paper, tint: draft.tint, pen: draft.pen, ink: draft.ink,
     ...(draft.paperArt && { paperArt: packArt(draft.paperArt) }),
     stickers: draft.stickers.map(packSticker),
-    ...(media && { media: { type: media.type, width: media.width, height: media.height, file: plan(media.blob), ...(media.preview && { preview: plan(media.preview) }) } }),
+    ...(first && { media: first }),
+    ...(more.length && { more }),
     ...(format === 'wish' && { type: 'wish', wish: text, price: readPrice(draft.price).value, link: readLink(draft.link).value }),
     ...(format !== 'wish' && { type: 'post', format, text }),
     ...(format === 'poster' && { title: draft.title.trim() }),
-    ...(format === 'postcard' && { place: draft.place.trim() }),
+    ...(format !== 'poster' && { place: draft.place.trim() }),
   };
 }
 
 /* ---------- Start ---------- */
 
-// Takes a photo, GIF or video from the device or from a website.
-export async function takeMedia(file) {
-  $('compose-error').textContent = '';
-  $('media-label').textContent = 'Getting it ready…';
-  try {
-    const media = await readMediaFile(file);
-    if (draft.media) URL.revokeObjectURL(draft.media.url);
-    draft.media = media;
-    drawPiece();
-  } catch (error) {
-    $('compose-error').textContent = error.friendly ? error.message : 'That file could not be read. Try another one.';
+// Takes photos, GIFs and videos from the device or from a website.
+export async function takeMedia(...files) {
+  const { media } = draft;
+  let problem = '';
+  for (const [i, file] of files.entries()) {
+    if (media.length >= MOST_MEDIA) {
+      problem = `One ${FORMATS[draft.format].name.toLowerCase()} holds ${MOST_MEDIA} photos and videos. Send the others in a second one.`;
+      break;
+    }
+    $('media-label').textContent = files.length > 1 ? `Getting ${i + 1} of ${files.length} ready…` : 'Getting it ready…';
+    try {
+      media.push(await readMediaFile(file));
+    } catch (error) {
+      problem = error.friendly ? error.message : 'That file could not be read. Try another one.';
+    }
   }
+  drawPiece();
+  drawChoices();
+  $('compose-error').textContent = problem;
+}
+
+function takeOff(i) {
+  const [{ url }] = draft.media.splice(i, 1);
+  URL.revokeObjectURL(url);
+  drawPiece();
   drawChoices();
 }
 
@@ -187,18 +219,15 @@ export function startComposer({ look }) {
     draft[target.name] = target.value;
     draft.touched = true;
     if (target.name === 'occasion' && !ownStamp) draft.stamp = OCCASIONS[target.value].stamp;
-    redrawAll();
+    swap(() => {
+      redrawAll(isCalm() ? 'auto' : 'smooth');
+      return target.name === 'occasion' && settled($('desk'));
+    });
   });
   $('media-file').addEventListener('change', ({ target }) => {
-    const [file] = target.files;
+    const files = [...target.files];
     target.value = '';
-    if (file) takeMedia(file);
-  });
-  $('media-remove').addEventListener('click', () => {
-    URL.revokeObjectURL(draft.media.url);
-    draft.media = null;
-    drawChoices();
-    drawPiece();
+    if (files.length) takeMedia(...files);
   });
 }
 

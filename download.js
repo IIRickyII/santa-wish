@@ -59,7 +59,7 @@ async function drawSides(post, addMedia) {
   host.style.width = `${WIDTH}px`;
   document.body.append(host);
   try {
-    addMedia?.(piece.querySelector('.media'));
+    piece.querySelectorAll('.media').forEach(addMedia);
     await artReady();
     await Promise.all([...host.querySelectorAll('img, video')].map(ready));
     fitAll(piece);
@@ -216,25 +216,34 @@ const two = (number) => String(number).padStart(2, '0');
 const stampOf = (date) => `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())} ${two(date.getHours())}.${two(date.getMinutes())}`;
 const safe = (name) => name.replace(/[^\p{L}\p{N} .’'-]/gu, '').trim();
 
-// `about` describes the post, like "Letter from Anna". `original` fetches its photo or video.
-export async function makeFile(kind, post, about, original) {
-  const name = safe(`${stampOf(post.at)} ${about}`);
-  if (kind === 'original') return { name: `${name}.${ENDINGS[post.media.type] ?? 'mp4'}`, blob: await original() };
+const nameFor = (post, about) => safe(`${stampOf(post.at)} ${about}`);
+const nameOriginals = (post, about, blobs) => blobs.map((blob, i) => ({ name: `${nameFor(post, about)}${i ? ` ${i + 1}` : ''}.${ENDINGS[post.media[i].type] ?? 'mp4'}`, blob }));
+
+// `about` describes the post, like "Letter from Anna". `originals` fetches its photos and videos.
+export async function makeFile(kind, post, about, originals) {
+  const name = nameFor(post, about);
+  if (kind === 'original') {
+    const files = nameOriginals(post, about, await originals());
+    if (files.length === 1) return files[0];
+    const zip = startZip();
+    for (const file of files) await zip.add(file.name, file.blob, post.at);
+    return { name: `${name}.zip`, blob: zip.finish() };
+  }
   if (kind === 'text') return { name: `${name}.txt`, blob: asText(post, `${about}, ${stampOf(post.at)}`) };
-  let url;
+  let urls = [];
   try {
-    if (post.media) url = URL.createObjectURL(await original());
-    const sides = await drawSides(post, url && ((box) => fillMedia(box, url, post.media.video, true)));
+    if (post.media.length) urls = (await originals()).map((blob) => URL.createObjectURL(blob));
+    const sides = await drawSides(post, (box, i) => fillMedia(box, urls[i], post.media[i].video, true));
     return kind === 'pdf' ? { name: `${name}.pdf`, blob: await asPdf(sides) } : { name: `${name}.png`, blob: await asPicture(sides) };
   } finally {
-    URL.revokeObjectURL(url);
+    urls.forEach((url) => URL.revokeObjectURL(url));
   }
 }
 
 // ZIP files stop working well past 4 GB, so a very large collection becomes several.
 const FULL_ZIP = 2_000_000_000;
 
-export async function makeZips(kind, posts, describe, fetchOriginal, onPost) {
+export async function makeZips(kind, posts, describe, fetchOriginals, onPost) {
   const zips = [];
   const names = new Set();
   let zip = startZip();
@@ -243,9 +252,8 @@ export async function makeZips(kind, posts, describe, fetchOriginal, onPost) {
     onPost(i + 1);
     try {
       let kept;
-      const original = async () => { kept ??= await fetchOriginal(post); return kept; };
-      const files = [await makeFile(kind, post, describe(post), original)];
-      if (post.media) files.push(await makeFile('original', post, describe(post), original));
+      const originals = async () => { kept ??= await fetchOriginals(post); return kept; };
+      const files = [await makeFile(kind, post, describe(post), originals), ...nameOriginals(post, describe(post), await originals())];
       for (const { name, blob } of files) {
         let unique = name;
         for (let n = 2; names.has(unique); n += 1) unique = name.replace(/(\.\w+)$/, ` ${n}$1`);

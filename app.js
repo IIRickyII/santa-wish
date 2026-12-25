@@ -1,7 +1,7 @@
 import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js';
 import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js';
 import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js';
-import { makeFlippable, openEnvelope, sendEnvelope, shower } from './motion.js';
+import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js';
 import { makeFile, makeZips } from './download.js';
 import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js';
 
@@ -57,7 +57,7 @@ function look(occasion, title = OCCASIONS[occasion].lettering) {
   document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).getPropertyValue('--page');
 }
 
-function show(next) {
+function turnTo(next) {
   view = next;
   for (const name of ['letterbox', 'write', 'us']) {
     $(name).hidden = name !== view;
@@ -66,12 +66,16 @@ function show(next) {
   if (view === 'us') showSpace();
   if (view === 'write') showComposer();
   else look(today());
+  return settled(view === 'write' ? $('desk') : $('title'));
 }
 
 function write(occasion, format, stamp) {
-  if (!isStarted()) startDraft({ occasion, format, stamp });
-  show('write');
-  scrollTo(0, 0);
+  swap(() => {
+    reader.close();
+    if (!isStarted()) startDraft({ occasion, format, stamp });
+    scrollTo(0, 0);
+    return turnTo('write');
+  });
 }
 
 /* ---------- The wall ---------- */
@@ -81,7 +85,7 @@ const watcher = new IntersectionObserver((entries) => {
   for (const { isIntersecting, target } of entries) {
     if (!isIntersecting) continue;
     watcher.unobserve(target);
-    const { preview } = target.post.media;
+    const { preview } = target.post.media[0];
     if (!preview.length) continue;
     if (!previews.has(preview[0])) previews.set(preview[0], box.file(preview, 'image/jpeg').then((blob) => URL.createObjectURL(blob)));
     previews.get(preview[0]).then(
@@ -94,7 +98,8 @@ const watcher = new IntersectionObserver((entries) => {
 function wallItem(post) {
   const button = el('button', { type: 'button', className: 'pin' }, buildTile(post));
   button.append(el('span', { className: 'pin-name', textContent: describe(post) }), el('span', { className: 'pin-day', textContent: longDay(post.at) }));
-  button.addEventListener('click', () => read(post));
+  button.id = `post-${post.id}`;
+  button.addEventListener('click', () => read(post, button.firstChild));
   const picture = button.querySelector('.tile-picture');
   if (picture) {
     picture.post = post;
@@ -106,8 +111,19 @@ function wallItem(post) {
 function sealedItem(post) {
   const button = el('button', { type: 'button', className: 'sealed', ariaLabel: `Open your new post from ${longDay(post.at)}` }, envelopeFront(post));
   button.firstChild.dataset.occasion = post.occasion;
-  button.addEventListener('click', () => read(post, true));
+  button.addEventListener('click', () => read(post, button.firstChild, true));
   return el('li', {}, button);
+}
+
+// What already hangs on the wall stays there, so its pictures don't have to be drawn again.
+const hung = new Map();
+function hang(list, all, build) {
+  all.forEach((post, i) => {
+    const key = `${list.id} ${post.id} ${describe(post)} ${post.forWhom}`;
+    if (!hung.has(key)) hung.set(key, build(post));
+    if (list.children[i] !== hung.get(key)) list.insertBefore(hung.get(key), list.children[i] ?? null);
+  });
+  while (list.children.length > all.length) list.lastChild.remove();
 }
 
 function render() {
@@ -120,9 +136,9 @@ function render() {
   $('count').textContent = sealed.length ? ` (${sealed.length})` : '';
   $('sealed').hidden = !sealed.length;
   $('sealed-title').textContent = sealed.length === 1 ? 'Something came for you' : `${sealed.length} things came for you`;
-  $('sealed-list').replaceChildren(...sealed.map(sealedItem));
+  hang($('sealed-list'), sealed, sealedItem);
   $('wall').hidden = !rest.length;
-  $('wall-list').replaceChildren(...rest.map(wallItem));
+  hang($('wall-list'), rest, wallItem);
   $('empty').hidden = all.length > 0;
   $('status').textContent = damaged ? `${damaged === 1 ? '1 letter' : `${damaged} letters`} could not be opened.` : '';
 
@@ -197,26 +213,29 @@ async function refresh(pause = 3_600_000) {
 const reader = $('reader');
 let closeReader = () => {};
 
-async function showMedia(piece, post) {
-  const boxes = piece.querySelector('.media');
-  if (!boxes) return () => {};
-  const what = post.media.video ? 'video' : 'picture';
+async function showOne(place, { parts, preview, type, video }, quiet) {
+  const what = video ? 'video' : 'picture';
   const note = el('p', { className: 'media-note', textContent: `Fetching the ${what}…` });
-  boxes.append(note);
+  place.append(note);
+  // The small version from the wall keeps the place warm.
+  previews.get(preview[0])?.then((url) => { if (note.isConnected) place.prepend(el('img', { src: url, alt: '' })); }, () => {});
   let done = 0;
   const onPart = () => {
     done += 1;
-    if (post.media.parts.length > 4) note.textContent = `Fetching the ${what}… ${Math.round((done / post.media.parts.length) * 100)}%`;
+    if (parts.length > 4) note.textContent = `Fetching the ${what}… ${Math.round((done / parts.length) * 100)}%`;
   };
   try {
-    const url = URL.createObjectURL(await box.file(post.media.parts, post.media.type, onPart));
-    fillMedia(boxes, url, post.media.video, post.format === 'postcard' || post.format === 'poster');
-    return () => URL.revokeObjectURL(url);
+    const url = URL.createObjectURL(await box.file(parts, type, onPart));
+    if (!video) await Object.assign(new Image(), { src: url }).decode().catch(() => {});
+    fillMedia(place, url, video, quiet);
+    return url;
   } catch {
-    boxes.replaceChildren(el('p', { className: 'media-note', textContent: 'It could not be fetched. Close this and open it again.' }));
-    return () => {};
+    place.replaceChildren(el('p', { className: 'media-note', textContent: 'It could not be fetched. Close this and open it again.' }));
+    return '';
   }
 }
+
+const showMedia = (piece, post) => Promise.all([...piece.querySelectorAll('.media')].map((place, i) => showOne(place, post.media[i], post.format === 'postcard' || post.format === 'poster')));
 
 function setStage(post) {
   reader.dataset.occasion = post.occasion;
@@ -229,13 +248,15 @@ function setStage(post) {
   return piece;
 }
 
-async function read(post, sealed = false) {
+// `small` is the tile or envelope that was tapped.
+async function read(post, small, sealed = false) {
+  const spot = small.getBoundingClientRect();
   const piece = setStage(post);
   const media = showMedia(piece, post);
   let current = true;
   closeReader = () => {
     current = false;
-    media.then((release) => release());
+    media.then((urls) => urls.forEach((url) => URL.revokeObjectURL(url)));
     if (sealed) render();
   };
 
@@ -245,10 +266,7 @@ async function read(post, sealed = false) {
   $('reader-remove').hidden = !post.mine;
   $('reader-remove').onclick = () => remove(post);
   $('reader-reply').hidden = post.mine;
-  $('reader-reply').onclick = () => {
-    reader.close();
-    write(post.occasion);
-  };
+  $('reader-reply').onclick = () => write(post.occasion);
 
   offerDownloads(post);
 
@@ -260,24 +278,51 @@ async function read(post, sealed = false) {
     $('reader-flip').onclick = makeFlippable(card, turned);
   }
 
-  if (sealed) {
+  appear(reader).then(() => { if (current) small.style.visibility = 'hidden'; }); // it is in your hands now
+  goBack = () => {
+    small.style.visibility = '';
+    const tile = document.getElementById(`post-${post.id}`)?.firstChild;
+    const at = tile?.getBoundingClientRect();
+    return sink(reader, piece, !$('reader-after').hidden && at?.width && at.bottom > 0 && at.top < innerHeight ? at : null);
+  };
+
+  if (!sealed) await rise(piece, spot);
+  else {
     const id = newId();
     letters.set(id, { type: 'opened', post: post.id, from: me, id, at: new Date() });
     send(id, { type: 'opened', post: post.id }).catch(() => {}); // if this fails, the letter is simply sealed again next time
-    await openEnvelope($('stage'), piece, post);
-    if (!current) return;
-    shower(reader, post.occasion);
+    await openEnvelope($('stage'), piece, post, spot);
+    if (current) shower(reader, post.occasion);
   }
-  $('reader-after').hidden = false;
+  if (current) $('reader-after').hidden = false;
 }
 
+// Closing puts the letter back where it hangs, and only then closes for real.
+let goBack = () => sink(reader);
+let leaving = false;
+async function leave() {
+  if (leaving) return;
+  leaving = true;
+  closeReader();
+  closeReader = () => {};
+  await goBack();
+  reader.close();
+}
+reader.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  leave();
+});
 reader.addEventListener('close', () => {
   closeReader();
   closeReader = () => {};
+  goBack = () => sink(reader);
+  leaving = false;
+  reader.getAnimations().forEach((animation) => animation.cancel());
+  document.querySelectorAll('.pin > .tile, .sealed > .envelope-front').forEach((small) => { small.style.visibility = ''; });
   $('stage').replaceChildren();
   reader.querySelectorAll('.drift').forEach((bit) => bit.remove());
 });
-$('reader-close').addEventListener('click', () => reader.close());
+$('reader-close').addEventListener('click', leave);
 
 function remove(post) {
   $('confirm-text').textContent = `This ${FORMATS[post.format].name.toLowerCase()} disappears for both of you and can’t be brought back.`;
@@ -290,7 +335,8 @@ function remove(post) {
       await box.remove(post.id, post.files);
       letters.delete(post.id);
       $('confirm').close();
-      reader.close();
+      goBack = () => sink(reader); // there is no place on the wall to go back to
+      leave();
       render();
     } catch {
       $('confirm-error').textContent = 'It could not be removed. Check your connection and try again.';
@@ -387,21 +433,29 @@ $('composer').addEventListener('submit', async (event) => {
     const id = idFor(content);
     await send(id, content);
     for (const receipt of draft.receipts) box.remove(receipt).catch(() => {});
-    for (const [blob, plan] of files) if (blob !== media?.blob) art.set(plan.id, Promise.resolve(URL.createObjectURL(blob)));
+    for (const [blob, plan] of files) if (!media.some((one) => one.blob === blob)) art.set(plan.id, Promise.resolve(URL.createObjectURL(blob)));
     attempt = {};
     const raw = { ...content, id, at: new Date(), from: me };
     letters.set(id, raw);
 
     const post = readOne(raw);
-    const piece = setStage(post);
-    if (media) fillMedia(piece.querySelector('.media'), media.url, media.video, true);
+    // The letter is picked up from the desk. The page behind it changes while nothing moves.
+    const spot = $('desk').firstChild.getBoundingClientRect();
     $('reader-title').replaceChildren();
+    const piece = setStage(post);
+    reader.style.opacity = 0;
+    layOver(piece, spot);
+    piece.querySelectorAll('.media').forEach((place, i) => fillMedia(place, media[i].url, media[i].video, true));
+    await settled(piece);
+    reader.style.opacity = '';
+    await appear(reader);
     startDraft({ occasion: today() });
-    show('letterbox');
+    turnTo('letterbox');
     render();
-    await sendEnvelope($('stage'), piece, post);
-    if (media) URL.revokeObjectURL(media.url);
-    reader.close();
+    scrollTo(0, 0);
+    await sendEnvelope($('stage'), piece, post, spot);
+    media.forEach(({ url }) => URL.revokeObjectURL(url));
+    if (piece.isConnected) await leave();
     $('sent-note').textContent = `Sent. It is waiting for ${nameOf(them) || 'them'}.`;
     $('sent-note').focus({ preventScroll: true });
     scrollTo(0, 0);
@@ -534,7 +588,7 @@ $('us-form').addEventListener('submit', async (event) => {
 
 /* ---------- Keeping a copy ---------- */
 
-const original = (post) => box.file(post.media.parts, post.media.type);
+const originals = (post) => Promise.all(post.media.map(({ parts, type }) => box.file(parts, type)));
 
 function offer({ name, blob }) {
   const link = el('a', { href: URL.createObjectURL(blob), download: name });
@@ -546,8 +600,9 @@ function offerDownloads(post) {
   const kinds = $('reader-kinds');
   kinds.hidden = true;
   $('reader-saved').textContent = '';
-  $('reader-original').hidden = !post.media;
-  if (post.media) $('reader-original').textContent = post.media.video ? 'Video' : post.media.type === 'image/gif' ? 'GIF' : 'Photo';
+  const [first, second] = post.media;
+  $('reader-original').hidden = !first;
+  if (first) $('reader-original').textContent = second ? 'Photos and videos' : first.video ? 'Video' : first.type === 'image/gif' ? 'GIF' : 'Photo';
   $('reader-download').ariaExpanded = 'false';
   $('reader-download').onclick = () => {
     kinds.hidden = !kinds.hidden;
@@ -560,7 +615,7 @@ function offerDownloads(post) {
     kinds.inert = true;
     $('reader-saved').textContent = 'Getting it ready…';
     try {
-      offer(await makeFile(kind, post, describe(post), () => original(post))).click();
+      offer(await makeFile(kind, post, describe(post), () => originals(post))).click();
       $('reader-saved').textContent = 'Your download has started.';
     } catch {
       $('reader-saved').textContent = 'It could not be made. Check your connection and try again.';
@@ -581,7 +636,7 @@ $('keep-kinds').addEventListener('click', async ({ target }) => {
     reach = 0;
     $('earlier').hidden = true;
     const all = posts().reverse();
-    const { zips, missed } = await makeZips(kind, all, describe, original, (n) => { $('keep-note').textContent = `Packing ${n} of ${all.length}…`; });
+    const { zips, missed } = await makeZips(kind, all, describe, originals, (n) => { $('keep-note').textContent = `Packing ${n} of ${all.length}…`; });
     $('keep-files').append(...zips.map((blob, i) => {
       const link = offer({ name: zips.length > 1 ? `Our letters ${i + 1}.zip` : 'Our letters.zip', blob });
       link.className = 'button';
@@ -631,14 +686,17 @@ if (secret) {
   for (const name of ['letterbox', 'write', 'us']) {
     $(`show-${name}`).addEventListener('click', () => {
       $('sent-note').textContent = '';
-      if (name === 'write' && view !== 'write' && !isTouched()) startDraft({ occasion: today() });
-      show(name);
+      if (name === view) return;
+      swap(() => {
+        if (name === 'write' && !isTouched()) startDraft({ occasion: today() });
+        return turnTo(name);
+      });
     });
   }
   $('start').addEventListener('click', () => write(today()));
   $('asked-write').addEventListener('click', () => write(today(), 'wish'));
   $('nav').hidden = false;
-  show('letterbox');
+  turnTo('letterbox');
   await refresh();
   document.fonts.ready.then(() => { if (view === 'write') fitAll($('desk')); });
   const refreshIfVisible = (pause) => { if (!document.hidden && !reader.open) refresh(pause); };
