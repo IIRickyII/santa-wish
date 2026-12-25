@@ -1,0 +1,5 @@
+private/
+.firebaserc
+*.log
+.DS_Store
+graphify-out/

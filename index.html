@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://firestore.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#a5121f">
+  <meta name="description" content="Write to Santa and make a wish, up to £20.">
+  <title>Dear Santa</title>
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/nanum-pen.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <h1><img src="assets/dear-santa.webp" width="1597" height="342" alt="Dear Santa"></h1>
+
+    <nav id="nav" aria-label="Letters" hidden>
+      <button type="button" id="show-write">Write a letter</button>
+      <button type="button" id="show-inbox">Letters to you<span id="count"></span></button>
+    </nav>
+
+    <section class="view" id="write" hidden>
+      <div class="intro">
+        <p>Make a wish for anything up to £20, and your Santa will get it for you this Christmas.</p>
+        <p class="asked" id="asked" hidden>Your Santa has asked what you would like.</p>
+      </div>
+
+      <div>
+        <div class="desk">
+          <form class="paper" id="letter" novalidate>
+            <div class="field">
+              <label for="wish">This Christmas I would love</label>
+              <textarea id="wish" rows="3" maxlength="500" autocomplete="off" aria-describedby="wish-error"></textarea>
+              <p class="error" id="wish-error"></p>
+            </div>
+
+            <div class="field">
+              <label for="price">It costs about</label>
+              <div class="money">
+                <span aria-hidden="true">£</span>
+                <input id="price" type="text" inputmode="decimal" maxlength="8" autocomplete="off" aria-describedby="price-hint price-error">
+                <span class="hint" id="price-hint">£20 at most</span>
+              </div>
+              <p class="error" id="price-error"></p>
+            </div>
+
+            <div class="field">
+              <label for="link">Link to it <span class="hint">if you have one</span></label>
+              <input id="link" type="text" inputmode="url" maxlength="490" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="link-error">
+              <p class="error" id="link-error"></p>
+            </div>
+
+            <button type="submit" id="send">Send to Santa</button>
+            <p class="error" id="send-error" role="alert"></p>
+          </form>
+
+          <div class="sent" id="sent" hidden>
+            <h2 id="sent-title" tabindex="-1">Santa has your letter</h2>
+            <p>Now you can be Santa too.</p>
+            <button type="button" class="ask">Ask for their wish</button>
+            <p class="ask-note" role="status"></p>
+            <button type="button" class="quiet" id="again">Write another letter</button>
+          </div>
+        </div>
+
+        <section class="mine" id="mine" hidden>
+          <h2>Letters you have sent</h2>
+          <ul class="letters" id="mine-list"></ul>
+        </section>
+      </div>
+    </section>
+
+    <section class="view" id="inbox" hidden>
+      <div class="intro">
+        <p>You are Santa too. The wishes sent to you arrive here.</p>
+      </div>
+      <div>
+        <p class="status" id="inbox-status" role="status">Fetching your letters…</p>
+        <ul class="letters" id="inbox-list"></ul>
+        <button type="button" class="ask">Ask for their wish</button>
+        <p class="ask-note" role="status"></p>
+      </div>
+    </section>
+
+    <p class="no-link" id="no-link" hidden>This page only opens from a private link. Go back to the message it came in and tap the whole link there.</p>
+    <noscript><p class="no-link">Please turn on JavaScript so your letter can reach Santa.</p></noscript>
+  </main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // One letterbox for one pair. Its name is a 256-bit secret that setup.mjs fills in, so it never reaches Git.
+    // Letters can be read and added there, never changed or deleted. Everything else is refused.
+    match /letterboxes/{box}/letters/{id} {
+      allow read: if isOurs(box);
+      allow create: if isOurs(box) && id.matches('[0-9a-f-]{36}') && isSealed(request.resource.data);
+    }
+
+    function isOurs(box) {
+      return box == '__LETTERBOX__';
+    }
+
+    // Letters are encrypted before they get here, so only their shape can be checked.
+    function isSealed(d) {
+      return d.keys().hasOnly(['iv', 'data'])
+        && d.iv is string && d.iv.size() == 16
+        && d.data is string && d.data.size() <= 8000;
+    }
+  }
+}
