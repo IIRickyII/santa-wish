@@ -1,8 +1,9 @@
-import { openLetterbox, newId } from './letterbox.js';
+import { openLetterbox, newId, newPinnedId, isPinned, partIds } from './letterbox.js';
 import { OCCASIONS, comingUp, occasionOn } from './occasions.js';
-import { FORMATS, buildPiece, buildTile, el, envelopeFront, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js';
+import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js';
 import { makeFlippable, openEnvelope, sendEnvelope, shower } from './motion.js';
-import { draft, isStarted, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js';
+import { makeFile, makeZips } from './download.js';
+import { draft, filesToSend, isStarted, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,6 +33,18 @@ const today = () => occasionOn(new Date(), us());
 
 const send = (id, content) => box.post(id, { ...content, from: me });
 
+/* ---------- Pictures brought along: stickers, stamps and backgrounds ---------- */
+
+const art = new Map();
+fetchArtWith(({ file, type }) => {
+  if (!art.has(file.id)) {
+    const url = box.file(partIds(file), type).then((blob) => URL.createObjectURL(blob));
+    url.catch(() => art.delete(file.id)); // asked for again next time
+    art.set(file.id, url);
+  }
+  return art.get(file.id);
+});
+
 /* ---------- The look of the page ---------- */
 
 let view = 'letterbox';
@@ -50,6 +63,7 @@ function show(next) {
     $(name).hidden = name !== view;
     $(`show-${name}`).setAttribute('aria-pressed', String(name === view));
   }
+  if (view === 'us') showSpace();
   if (view === 'write') showComposer();
   else look(today());
 }
@@ -69,7 +83,7 @@ const watcher = new IntersectionObserver((entries) => {
     watcher.unobserve(target);
     const { preview } = target.post.media;
     if (!preview.length) continue;
-    if (!previews.has(preview[0])) previews.set(preview[0], box.media(preview, 'image/jpeg').then((blob) => URL.createObjectURL(blob)));
+    if (!previews.has(preview[0])) previews.set(preview[0], box.file(preview, 'image/jpeg').then((blob) => URL.createObjectURL(blob)));
     previews.get(preview[0]).then(
       (url) => target.append(el('img', { src: url, alt: '' })),
       () => previews.delete(preview[0]),
@@ -130,12 +144,32 @@ function render() {
 
 let shown = '';
 let loaded = false;
+// The newest three months come first. Earlier post is fetched when somebody asks for it.
+const MONTHS = 90 * 86_400_000;
+const BEFORE_ANY_LETTER = Date.UTC(2026, 10, 1);
+let reach = Date.now() - MONTHS;
+const add = (found) => { for (const letter of found) letters.set(letter.id, letter); };
+
+async function fetchEarlier() {
+  const before = posts().length;
+  for (let step = MONTHS; reach > 0 && posts().length === before; step *= 2) {
+    const from = reach - step < BEFORE_ANY_LETTER ? 0 : reach - step;
+    add(await box.since(from, reach));
+    reach = from;
+  }
+  $('earlier').hidden = reach === 0 || !await box.hasBefore(reach);
+}
+
 async function refresh() {
   try {
     const newest = Math.max(0, ...[...letters.values()].map((letter) => letter.at.getTime()));
-    const found = loaded && newest ? await box.since(newest) : await box.all();
+    const found = loaded && newest ? await box.since(newest) : await box.since(reach);
+    add(found);
+    if (!loaded) {
+      clearAbandoned();
+      box.hasBefore(reach).then((more) => { $('earlier').hidden = !more; }, () => {});
+    }
     loaded = true;
-    for (const letter of found) letters.set(letter.id, letter);
     const now = [...letters.keys()].sort().join();
     if (now !== shown || !now) render(); // leave the page alone when nothing arrived
     shown = now;
@@ -155,9 +189,16 @@ let closeReader = () => {};
 async function showMedia(piece, post) {
   const boxes = piece.querySelector('.media');
   if (!boxes) return () => {};
-  boxes.append(el('p', { className: 'media-note', textContent: post.media.video ? 'Fetching the video…' : 'Fetching the picture…' }));
+  const what = post.media.video ? 'video' : 'picture';
+  const note = el('p', { className: 'media-note', textContent: `Fetching the ${what}…` });
+  boxes.append(note);
+  let done = 0;
+  const onPart = () => {
+    done += 1;
+    if (post.media.parts.length > 4) note.textContent = `Fetching the ${what}… ${Math.round((done / post.media.parts.length) * 100)}%`;
+  };
   try {
-    const url = URL.createObjectURL(await box.media(post.media.parts, post.media.type));
+    const url = URL.createObjectURL(await box.file(post.media.parts, post.media.type, onPart));
     fillMedia(boxes, url, post.media.video, post.format === 'postcard' || post.format === 'poster');
     return () => URL.revokeObjectURL(url);
   } catch {
@@ -198,6 +239,8 @@ async function read(post, sealed = false) {
     write(post.occasion);
   };
 
+  offerDownloads(post);
+
   const card = piece.querySelector('.card');
   $('reader-flip').hidden = !card;
   if (card) {
@@ -232,7 +275,7 @@ function remove(post) {
   $('confirm-yes').onclick = async () => {
     $('confirm-yes').disabled = true;
     try {
-      await box.remove(post.id, [...(post.media?.parts ?? []), ...(post.media?.preview ?? [])]);
+      await box.remove(post.id, post.files);
       letters.delete(post.id);
       $('confirm').close();
       reader.close();
@@ -256,6 +299,57 @@ function idFor(content) {
   return attempt.id;
 }
 
+// Google can switch a free database off for the rest of the month when it goes over its limit,
+// so sending stops before that. A paid project has no such line.
+const FREE_SPACE = 1_000_000_000;
+const inWords = (bytes) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.ceil(bytes / 1e6)} MB`);
+const friendly = (message) => Object.assign(new Error(message), { friendly: true });
+
+async function sendFiles(files, button) {
+  if (!files.size) return;
+  const size = [...files.keys()].reduce((sum, blob) => sum + blob.size, 0);
+  if (!us().paid) {
+    const used = await box.mediaSize();
+    if (used + size > FREE_SPACE) {
+      throw friendly(`This is ${inWords(size)}, and only ${inWords(Math.max(0, FREE_SPACE - used))} of the free 1 GB is left. Download and remove something older, or see “Space” under Us.`);
+    }
+  }
+  // Written down first, so the parts can be cleared away if the page is closed halfway.
+  const plans = [...files.values()];
+  const listed = JSON.stringify(plans);
+  if (draft.listed !== listed) {
+    draft.listed = listed;
+    draft.receipts.push(newId());
+    draft.receiptSent = false;
+  }
+  if (!draft.receiptSent) {
+    await send(draft.receipts.at(-1), { type: 'upload', files: plans });
+    draft.receiptSent = true;
+  }
+
+  const total = plans.reduce((sum, { count }) => sum + count, 0);
+  let stopped = false;
+  const onPart = () => {
+    if (total > 4) button.textContent = `Sending… ${Math.min(99, Math.round((draft.sent.size / total) * 100))}%`;
+    if (stopped) throw friendly('Stopped. Press Send and it carries on from there.');
+  };
+  $('stop').hidden = total <= 4;
+  $('stop').onclick = () => {
+    stopped = true;
+    $('stop').hidden = true;
+  };
+  for (const [blob, plan] of files) await box.sendFile(blob, plan, draft.sent, onPart);
+}
+
+// Clears parts of photos and videos that were never sent after all.
+function clearAbandoned() {
+  const kept = new Set([...letters.values()].filter(({ type }) => type !== 'upload').flatMap(filesOf).map(({ id }) => id));
+  for (const raw of every('upload')) {
+    if (raw.from !== me || Date.now() - raw.at < 86_400_000) continue;
+    box.remove(raw.id, filesOf(raw).filter(({ id }) => !kept.has(id)).flatMap(partIds)).then(() => letters.delete(raw.id), () => {});
+  }
+}
+
 $('composer').addEventListener('submit', async (event) => {
   event.preventDefault();
   const button = $('send');
@@ -264,21 +358,17 @@ $('composer').addEventListener('submit', async (event) => {
   const { media } = draft;
   button.setAttribute('aria-disabled', 'true');
   button.textContent = 'Sending…';
-  $('write').inert = true;
+  $('composer').inert = true;
+  // A sleeping phone would stop a long video halfway. Not every browser can do this.
+  const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
-    if (media) {
-      const total = Math.ceil(media.bytes.length / 1_000_000) + 1;
-      let done = 0;
-      const onPart = () => {
-        done += 1;
-        if (total > 2) button.textContent = `Sending… ${Math.min(99, Math.round((done / total) * 100))}%`;
-      };
-      if (media.previewBytes) await box.postMedia(media.previewBytes, media.preview, onPart);
-      await box.postMedia(media.bytes, media.parts, onPart);
-    }
     const content = packDraft();
+    const files = filesToSend();
+    await sendFiles(files, button);
     const id = idFor(content);
     await send(id, content);
+    for (const receipt of draft.receipts) box.remove(receipt).catch(() => {});
+    for (const [blob, plan] of files) if (blob !== media?.blob) art.set(plan.id, Promise.resolve(URL.createObjectURL(blob)));
     attempt = {};
     const raw = { ...content, id, at: new Date(), from: me };
     letters.set(id, raw);
@@ -297,14 +387,28 @@ $('composer').addEventListener('submit', async (event) => {
     $('sent-note').focus({ preventScroll: true });
     scrollTo(0, 0);
   } catch (error) {
-    $('compose-error').textContent = {
+    $('compose-error').textContent = error.friendly ? error.message : {
       403: 'This link can’t send letters. Open the app again from the link you were given.',
       429: 'The letterbox has reached its free limit for today. Try again tomorrow.',
     }[error.status] ?? 'It has not been sent yet. Check your connection and send it again.';
   } finally {
-    $('write').inert = false;
+    awake?.release();
+    $('stop').hidden = true;
+    $('composer').inert = false;
     button.removeAttribute('aria-disabled');
     button.textContent = 'Send';
+  }
+});
+
+$('earlier').addEventListener('click', async () => {
+  $('earlier').disabled = true;
+  try {
+    await fetchEarlier();
+    render();
+  } catch {
+    $('status').textContent = 'Earlier letters could not be fetched. Check your connection and try again.';
+  } finally {
+    $('earlier').disabled = false;
   }
 });
 
@@ -339,6 +443,7 @@ function renderUs() {
   if (!$('us-form').contains(document.activeElement)) {
     $('name-me').value = nameOf(me);
     $('name-them').value = nameOf(them);
+    $('paid').checked = saved.paid === true;
     for (const day of SHARED_DAYS) $(`date-${day}`).value = saved[day] ?? '';
     for (const [id, person] of Object.entries(birthdays)) [$(`month-${id}`).value, $(`day-${id}`).value] = (saved[person] ?? '-').split('-');
   }
@@ -359,9 +464,19 @@ function renderUs() {
   }));
 }
 
+async function saveUs(content) {
+  const id = newPinnedId();
+  await send(id, content);
+  for (const old of every('us')) {
+    box.remove(old.id).catch(() => {});
+    letters.delete(old.id);
+  }
+  letters.set(id, { ...content, id, at: new Date(), from: me });
+}
+
 $('us-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const content = { type: 'us', names: { [me]: $('name-me').value.trim(), [them]: $('name-them').value.trim() } };
+  const content = { type: 'us', paid: us().paid === true, names: { [me]: $('name-me').value.trim(), [them]: $('name-them').value.trim() } };
   for (const day of SHARED_DAYS) content[day] = $(`date-${day}`).value;
   for (const [id, person] of Object.entries(birthdays)) {
     const [month, day] = [$(`month-${id}`).value, $(`day-${id}`).value];
@@ -375,15 +490,103 @@ $('us-form').addEventListener('submit', async (event) => {
   $('us-save').disabled = true;
   $('us-note').textContent = '';
   try {
-    const id = newId();
-    await send(id, content);
-    letters.set(id, { ...content, id, at: new Date(), from: me });
+    await saveUs(content);
     render();
     $('us-note').textContent = 'Saved for both of you.';
   } catch {
     $('us-note').textContent = 'Not saved yet. Check your connection and try again.';
   } finally {
     $('us-save').disabled = false;
+  }
+});
+
+/* ---------- Keeping a copy ---------- */
+
+const original = (post) => box.file(post.media.parts, post.media.type);
+
+function offer({ name, blob }) {
+  const link = el('a', { href: URL.createObjectURL(blob), download: name });
+  setTimeout(() => URL.revokeObjectURL(link.href), 600_000); // phones ask first, so the file has to wait for the answer
+  return link;
+}
+
+function offerDownloads(post) {
+  const kinds = $('reader-kinds');
+  kinds.hidden = true;
+  $('reader-saved').textContent = '';
+  $('reader-original').hidden = !post.media;
+  if (post.media) $('reader-original').textContent = post.media.video ? 'Video' : post.media.type === 'image/gif' ? 'GIF' : 'Photo';
+  $('reader-download').ariaExpanded = 'false';
+  $('reader-download').onclick = () => {
+    kinds.hidden = !kinds.hidden;
+    $('reader-download').ariaExpanded = String(!kinds.hidden);
+    if (!kinds.hidden) kinds.scrollIntoView({ block: 'nearest' });
+  };
+  kinds.onclick = async ({ target }) => {
+    const { kind } = target.dataset;
+    if (!kind || kinds.inert) return;
+    kinds.inert = true;
+    $('reader-saved').textContent = 'Getting it ready…';
+    try {
+      offer(await makeFile(kind, post, describe(post), () => original(post))).click();
+      $('reader-saved').textContent = 'Your download has started.';
+    } catch {
+      $('reader-saved').textContent = 'It could not be made. Check your connection and try again.';
+    } finally {
+      kinds.inert = false;
+    }
+  };
+}
+
+$('keep-kinds').addEventListener('click', async ({ target }) => {
+  const { kind } = target.dataset;
+  if (!kind) return;
+  $('keep-kinds').inert = true;
+  $('keep-files').replaceChildren();
+  $('keep-note').textContent = 'Fetching all your letters…';
+  try {
+    add(await box.all());
+    reach = 0;
+    $('earlier').hidden = true;
+    const all = posts().reverse();
+    const { zips, missed } = await makeZips(kind, all, describe, original, (n) => { $('keep-note').textContent = `Packing ${n} of ${all.length}…`; });
+    $('keep-files').append(...zips.map((blob, i) => {
+      const link = offer({ name: zips.length > 1 ? `Our letters ${i + 1}.zip` : 'Our letters.zip', blob });
+      link.className = 'button';
+      link.textContent = `Save ${link.download} (${inWords(blob.size)})`;
+      return link;
+    }));
+    $('keep-note').textContent = !all.length ? 'There is nothing to keep yet.'
+      : missed ? `Ready, but ${missed} of ${all.length} could not be fetched. Try again to include ${missed === 1 ? 'it' : 'them'}.`
+        : 'Ready. Save it within ten minutes.';
+  } catch {
+    $('keep-note').textContent = 'Your letters could not be fetched. Check your connection and try again.';
+  } finally {
+    $('keep-kinds').inert = false;
+    render();
+  }
+});
+
+async function showSpace() {
+  try {
+    const used = await box.mediaSize();
+    $('space').textContent = us().paid
+      ? `Your photos and videos take up ${inWords(used)}.`
+      : `Your photos and videos take up ${inWords(used)} of the free 1 GB. Letters take up almost nothing.`;
+  } catch {
+    $('space').textContent = 'The space could not be added up right now.';
+  }
+}
+
+$('paid').addEventListener('change', async () => {
+  const { id, at, from, ...saved } = us();
+  try {
+    await saveUs({ ...saved, type: 'us', paid: $('paid').checked });
+    $('paid-note').textContent = 'Saved for both of you.';
+    showSpace();
+  } catch {
+    $('paid').checked = !$('paid').checked;
+    $('paid-note').textContent = 'Not saved yet. Check your connection and try again.';
   }
 });
 

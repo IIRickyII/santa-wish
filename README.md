@@ -1,8 +1,10 @@
 # Dear You
 
-A private letterbox for two people who live apart. Send each other letters, postcards, posters and wishes all year, with photos, GIFs, short videos, stickers and stamps. Each one arrives as a sealed envelope to open.
+A private letterbox for two people who live apart. Send each other letters, postcards, posters and wishes all year, with photos, GIFs, videos, stickers and stamps. Each one arrives as a sealed envelope to open, and can be downloaded as a picture, a PDF or text.
 
-The page changes its look for Christmas, New Year, Valentine's Day, both birthdays, your first date, your engagement and your wedding day.
+The page changes its look for Christmas, New Year, Valentine's Day, both birthdays, your first date, your engagement and your wedding day. There are 22 occasions to write for, from "Missing you" to Diwali.
+
+Stickers, stamps, papers, pens and colours come with the page. You can also bring your own: from your photos, by pasting a picture or a link, from free sticker sets, or from free photos. Any picture can become a sticker, a stamp, a background or a photo.
 
 It is a plain web page on GitHub Pages with a free Firebase database behind it. There is nothing to build.
 
@@ -13,6 +15,7 @@ It is a plain web page on GitHub Pages with a free Firebase database behind it. 
 - The key is in your two private links, after the `#`. Browsers never send that part to a server, and it is not in this repository.
 - The links also say which database to use. A copy of this repository connects to nothing until its owner makes links of their own.
 - When one of you opens something, the other can see that it was opened.
+- Looking for free stickers or photos sends the word you type to [Iconify](https://iconify.design) or [Wikimedia Commons](https://commons.wikimedia.org). Pasting a link fetches the picture from that website. They can see your internet address, as any website can, but never a letter. What you choose is saved in your own letterbox, so the person who opens it contacts none of them.
 
 Treat the links like passwords: anyone who has one can read, add and remove everything. If you lose both, nothing can be recovered.
 
@@ -20,7 +23,9 @@ What the database and Google can still see is how many things were sent, when, a
 
 ## Limits
 
-Videos can be up to 20 MB and GIFs up to 8 MB. Firebase's free plan has a storage limit and daily limits. When a daily limit is reached, the page says so and works again the next day. Removing old videos frees space.
+The page sets no limit on the number of letters or on the size of photos, GIFs and videos. The free Firebase plan does: it stores 1 GB in total, sends out 10 GB a month and has daily limits. The page tells you how much space is used, and stops before the free 1 GB is full. When a daily limit is reached, it says so and works again the next day.
+
+For more room, download and remove older videos, or move the Firebase project to its paid plan and tick the box under "Us". A phone also needs enough memory to open a very long video.
 
 ## Make your own
 
@@ -49,4 +54,6 @@ If the rules change in a later version, run `node setup.mjs --rules` and repeat 
 
 ## Credits
 
-The handwriting is [Nanum Pen Script](https://fonts.google.com/specimen/Nanum+Pen+Script) ([licence](assets/OFL-nanum.txt)) and the poster lettering is [Bagel Fat One](https://fonts.google.com/specimen/Bagel+Fat+One) ([licence](assets/OFL-bagel.txt)). Both use the SIL Open Font License.
+The fonts all use the SIL Open Font License: Nanum Pen Script ([licence](assets/OFL-nanum.txt)), Bagel Fat One ([licence](assets/OFL-bagel.txt)), Gochi Hand ([licence](assets/OFL-gochi.txt)), Shantell Sans ([licence](assets/OFL-shantell.txt)), Newsreader ([licence](assets/OFL-newsreader.txt)) and Anton ([licence](assets/OFL-anton.txt)).
+
+The free sticker sets are fetched from Iconify when somebody looks for them: withicons and [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) (MIT), and [Noto Emoji](https://github.com/googlefonts/noto-emoji) (Apache 2.0). Free photos are the ones on Wikimedia Commons that anyone may use without naming the maker.

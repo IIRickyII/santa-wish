@@ -1,93 +1,24 @@
 // Making something to send: you write, stick and stamp directly on the real thing.
-import { OCCASIONS, SANTA, STICKERS, STAMPS } from './occasions.js';
-import { FORMATS, LIMIT, buildPiece, el, fillMedia, fitAll, placeSticker, readLink, stamp, sticker } from './pieces.js';
+import { OCCASIONS, SANTA } from './occasions.js';
+import { FORMATS, LIMIT, buildPiece, el, fillMedia, fitAll, readLink, sticker } from './pieces.js';
+import { layStickers, startSticking } from './sticking.js';
+import { showTools, startTools } from './tools.js';
 import { readMediaFile } from './media.js';
+import { planParts } from './letterbox.js';
 
 const $ = (id) => document.getElementById(id);
-const MOST_STICKERS = 20;
-const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', place: '', price: '', link: '', stamp: OCCASIONS[occasion].stamp, stickers: [], media: null });
+const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', place: '', price: '', link: '', stamp: OCCASIONS[occasion].stamp, stampArt: null,
+  paper: 'lined', tint: '', paperArt: null, pen: 'hand', ink: '', stickers: [], media: null,
+  plans: new Map(), sent: new Set(), receipts: [] });
 
 export let draft = blank('everyday');
 let piece;
 
 export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.stickers.length || draft.media);
 
-/* ---------- Stickers ---------- */
-
-const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
-
-function addSticker(one) {
-  const node = el('button', { type: 'button', className: 'sticker', ariaLabel: `${one.name} sticker. Arrow keys move it, plus and minus resize it, square brackets turn it, Delete removes it.` }, sticker(one.name));
-  const handle = el('span', { className: 'sticker-handle' });
-  const remove = el('span', { className: 'sticker-remove' });
-  node.append(remove, handle);
-  placeSticker(node, one);
-  const layer = piece.querySelector('.stickers');
-  layer.append(node);
-
-  const discard = () => {
-    draft.stickers = draft.stickers.filter((other) => other !== one);
-    node.remove();
-  };
-  let grip = null;
-
-  node.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button || grip) return;
-    event.preventDefault();
-    node.focus({ preventScroll: true });
-    if (event.target === remove) return discard();
-    const area = layer.getBoundingClientRect();
-    const box = node.getBoundingClientRect();
-    const middle = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-    const reach = (at) => ({ far: Math.hypot(at.clientX - middle.x, at.clientY - middle.y), angle: (Math.atan2(at.clientY - middle.y, at.clientX - middle.x) * 180) / Math.PI });
-    grip = event.target === handle
-      ? { turning: true, reach, start: reach(event), size: one.size, turn: one.turn }
-      : { area, dx: event.clientX - middle.x, dy: event.clientY - middle.y };
-    node.setPointerCapture(event.pointerId);
-    node.classList.add('held');
-  });
-  node.addEventListener('pointermove', (event) => {
-    if (!grip || !event.isPrimary) return;
-    if (grip.turning) {
-      const now = grip.reach(event);
-      one.size = clamp((grip.size * now.far) / grip.start.far, 0.4, 3);
-      one.turn = grip.turn + now.angle - grip.start.angle;
-    } else {
-      one.x = clamp(((event.clientX - grip.dx - grip.area.left) / grip.area.width) * 100, 0, 100);
-      one.y = clamp(((event.clientY - grip.dy - grip.area.top) / grip.area.height) * 100, 0, 100);
-    }
-    placeSticker(node, one);
-  });
-  const drop = () => {
-    grip = null;
-    node.classList.remove('held');
-  };
-  node.addEventListener('pointerup', drop);
-  node.addEventListener('pointercancel', drop);
-  node.addEventListener('keydown', (event) => {
-    const step = event.shiftKey ? 6 : 1.5;
-    const moves = {
-      ArrowLeft: () => { one.x -= step; }, ArrowRight: () => { one.x += step; },
-      ArrowUp: () => { one.y -= step; }, ArrowDown: () => { one.y += step; },
-      '+': () => { one.size *= 1.1; }, '=': () => { one.size *= 1.1; }, '-': () => { one.size /= 1.1; },
-      '[': () => { one.turn -= 8; }, ']': () => { one.turn += 8; },
-    };
-    if (event.key === 'Delete' || event.key === 'Backspace') {
-      event.preventDefault();
-      discard();
-    } else if (moves[event.key]) {
-      event.preventDefault();
-      moves[event.key]();
-      Object.assign(one, { x: clamp(one.x, 0, 100), y: clamp(one.y, 0, 100), size: clamp(one.size, 0.4, 3) });
-      placeSticker(node, one);
-    }
-  });
-  return node;
-}
-
 /* ---------- The desk ---------- */
 
-function drawPiece() {
+export function drawPiece() {
   $('compose-error').textContent = '';
   piece = buildPiece({ ...draft, mine: true, at: new Date() }, (name, value) => {
     draft[name] = value;
@@ -96,8 +27,8 @@ function drawPiece() {
   });
   $('desk').replaceChildren(piece);
   if (draft.media) fillMedia(piece.querySelector('.media'), draft.media.url, draft.media.video, draft.format === 'postcard' || draft.format === 'poster');
-  draft.stickers.forEach(addSticker);
   fitAll(piece);
+  layStickers(piece, draft.stickers);
   drawCount();
 }
 
@@ -118,6 +49,7 @@ let onLook = () => {};
 function redrawAll() {
   drawChoices();
   drawPiece();
+  showTools();
   onLook(draft.occasion, draft.format === 'wish' && draft.occasion === 'christmas' ? SANTA : OCCASIONS[draft.occasion].lettering);
 }
 
@@ -168,6 +100,9 @@ function findProblem() {
   return null;
 }
 
+let toSend = new Map();
+export const filesToSend = () => toSend;
+
 // Returns what will be locked and sent, or null after pointing at what is missing.
 export function packDraft() {
   const problem = findProblem();
@@ -180,11 +115,26 @@ export function packDraft() {
   }
   const { format, occasion, media } = draft;
   const text = draft.text.trim();
+  // Each file keeps its place in the letterbox between tries, so sending again carries on where it stopped.
+  toSend = new Map();
+  const plan = (blob) => {
+    if (!draft.plans.has(blob)) draft.plans.set(blob, planParts(blob));
+    toSend.set(blob, draft.plans.get(blob));
+    return draft.plans.get(blob);
+  };
+  const packArt = ({ blob, type, fill }) => ({ file: plan(blob), type, ...(fill && { fill }) });
+  const packSticker = ({ name, words, pen, ink, art, ratio, shape, x, down, size, turn, flip }) => ({
+    ...(name && { name }), ...(words && { words, pen, ink }), ...(art && { art: packArt(art), ratio: +ratio.toFixed(3), shape }),
+    x: +x.toFixed(2), down: +down.toFixed(2), size: +size.toFixed(3), turn: +(turn % 360).toFixed(1), ...(flip && { flip }),
+  });
   return {
     occasion,
     stamp: draft.stamp,
-    stickers: draft.stickers.map(({ name, x, y, size, turn }) => ({ name, x: +x.toFixed(2), y: +y.toFixed(2), size: +size.toFixed(3), turn: +turn.toFixed(1) })),
-    ...(media && { media: { type: media.type, width: media.width, height: media.height, parts: media.parts, preview: media.preview } }),
+    ...(draft.stampArt && { stampArt: packArt(draft.stampArt) }),
+    paper: draft.paper, tint: draft.tint, pen: draft.pen, ink: draft.ink,
+    ...(draft.paperArt && { paperArt: packArt(draft.paperArt) }),
+    stickers: draft.stickers.map(packSticker),
+    ...(media && { media: { type: media.type, width: media.width, height: media.height, file: plan(media.blob), ...(media.preview && { preview: plan(media.preview) }) } }),
     ...(format === 'wish' && { type: 'wish', wish: text, price: readPrice(draft.price).value, link: readLink(draft.link).value }),
     ...(format !== 'wish' && { type: 'post', format, text }),
     ...(format === 'poster' && { title: draft.title.trim() }),
@@ -194,10 +144,8 @@ export function packDraft() {
 
 /* ---------- Start ---------- */
 
-async function chooseMedia(event) {
-  const [file] = event.target.files;
-  event.target.value = '';
-  if (!file) return;
+// Takes a photo, GIF or video from the device or from a website.
+export async function takeMedia(file) {
   $('compose-error').textContent = '';
   $('media-label').textContent = 'Getting it ready…';
   try {
@@ -220,31 +168,21 @@ export function startComposer({ look }) {
     swatch.dataset.occasion = id;
     return choice('occasion', id, name, swatch);
   }));
-  $('stamps').append(...STAMPS.map((name) => choice('stamp', name, name, stamp(name))));
-  $('sticker-tray').append(...STICKERS.map((name) => {
-    const button = el('button', { type: 'button', className: 'tray-sticker', ariaLabel: `Add ${name} sticker` }, sticker(name));
-    button.addEventListener('click', () => {
-      if (draft.stickers.length >= MOST_STICKERS) {
-        $('compose-error').textContent = `That is ${MOST_STICKERS} stickers, which is as many as one piece can hold.`;
-        return;
-      }
-      const spot = (draft.stickers.length * 37) % 100; // spreads new stickers out instead of stacking them
-      const one = { name, x: 88 - spot * 0.24, y: 10 + ((spot * 7) % 74), size: 1, turn: (spot % 5) * 5 - 10 };
-      draft.stickers.push(one);
-      const node = addSticker(one);
-      node.animate([{ scale: 1.25, opacity: 0 }, { scale: 1, opacity: 1 }], { duration: 180, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
-    });
-    return button;
-  }));
+  startSticking(() => { $('compose-error').textContent = ''; });
+  startTools();
 
   $('composer').addEventListener('change', ({ target }) => {
     if (target.type !== 'radio') return;
-    const ownStamp = draft.stamp !== OCCASIONS[draft.occasion].stamp;
+    const ownStamp = draft.stampArt || draft.stamp !== OCCASIONS[draft.occasion].stamp;
     draft[target.name] = target.value;
     if (target.name === 'occasion' && !ownStamp) draft.stamp = OCCASIONS[target.value].stamp;
     redrawAll();
   });
-  $('media-file').addEventListener('change', chooseMedia);
+  $('media-file').addEventListener('change', ({ target }) => {
+    const [file] = target.files;
+    target.value = '';
+    if (file) takeMedia(file);
+  });
   $('media-remove').addEventListener('click', () => {
     URL.revokeObjectURL(draft.media.url);
     draft.media = null;

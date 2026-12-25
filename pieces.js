@@ -1,8 +1,11 @@
 // Draws what the two of you send: letters, postcards, posters, wishes, stamps and envelopes.
 // Sizes are in cqw (hundredths of the piece's own width), so a sticker sits in the same spot on every screen.
-import { OCCASIONS, STICKERS, STAMPS } from './occasions.js';
+import { OCCASIONS } from './occasions.js';
+import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js';
+import { partIds } from './letterbox.js';
 
 export const LIMIT = 20;
+export const MOST_STICKERS = 150; // one locked letter has room for about this many
 export const FORMATS = {
   letter: { name: 'Letter', max: 3000 },
   postcard: { name: 'Postcard', max: 220 },
@@ -36,23 +39,56 @@ export function readLink(text) {
 
 /* ---------- Reading what arrived ---------- */
 
+export const SHAPES = ['print', 'round', 'heart', 'plain'];
 const oneOf = (value, list, other) => (list.includes(value) ? value : other);
 const within = (value, low, high, other) => (Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : other);
 const string = (value) => (typeof value === 'string' ? value : '');
 const ids = (value) => (Array.isArray(value) ? value.filter((id) => /^[0-9a-f-]{36}$/.test(id)) : []);
 
+const parts = (plan) => (plan && ids([plan.id]).length && Number.isInteger(plan.count) && plan.count > 0 && plan.count < 1e6 ? partIds(plan) : []);
+
+// Media sent by the first version of this app lists its parts one by one.
 function readMedia(media) {
-  if (!media || !ids(media.parts).length) return null;
+  const file = media?.file ? parts(media.file) : ids(media?.parts);
+  if (!file.length) return null;
   const video = /^video\/[\w.+-]+$/.test(media.type);
   return {
     video,
     type: video ? media.type : oneOf(media.type, ['image/jpeg', 'image/gif'], 'image/jpeg'),
-    parts: ids(media.parts),
-    preview: ids(media.preview),
-    width: within(media.width, 1, 20000, 4),
-    height: within(media.height, 1, 20000, 3),
+    parts: file,
+    preview: media.file ? parts(media.preview) : ids(media.preview),
+    width: within(media.width, 1, 100000, 4),
+    height: within(media.height, 1, 100000, 3),
   };
 }
+
+const colour = (value) => (/^#[0-9a-f]{6}$/i.test(value) ? value : '');
+
+// Art is a small picture one of them brought along: a sticker, a stamp or a background.
+function readArt(art) {
+  return art && parts(art.file).length ? { file: { id: art.file.id, count: art.file.count }, type: oneOf(art.type, ['image/webp', 'image/png', 'image/gif', 'image/jpeg'], 'image/png'), fill: art.fill === true } : null;
+}
+
+// A sticker is one of ours, a few words, or a picture somebody brought along.
+function readSticker(raw) {
+  const art = readArt(raw?.art);
+  const what = STICKERS.includes(raw?.name) ? { name: raw.name }
+    : string(raw?.words).trim() ? { words: raw.words.slice(0, 40), pen: oneOf(raw.pen, Object.keys(PENS), 'bubble'), ink: colour(raw.ink) }
+      : art ? { art, ratio: within(raw.ratio, 0.1, 10, 1), shape: oneOf(raw.shape, SHAPES, 'plain') } : null;
+  if (!what) return [];
+  return [{
+    ...what,
+    x: within(raw.x, 0, 100, 50),
+    ...(Number.isFinite(raw.down) ? { down: within(raw.down, 0, 5000, 0) } : { y: within(raw.y, 0, 100, 50) }),
+    size: within(raw.size, 0.35, 4, 1),
+    turn: within(raw.turn, -36000, 36000, 0),
+    flip: raw.flip === true,
+  }];
+}
+
+// Every stored file that belongs to something that was sent.
+export const filesOf = (raw) => [raw.media?.file, raw.media?.preview, raw.stampArt?.file, raw.paperArt?.file, ...(Array.isArray(raw.stickers) ? raw.stickers : []).map((one) => one?.art?.file), ...(raw.files ?? [])]
+  .filter((plan) => parts(plan).length);
 
 // Letters from the first, Christmas-only version have type "wish" and none of the newer details.
 export function readPost(raw, me) {
@@ -69,9 +105,14 @@ export function readPost(raw, me) {
     price: within(raw.price, 0, 1e6, 0),
     link: string(raw.link),
     stamp: oneOf(raw.stamp, STAMPS, OCCASIONS[occasion].stamp),
-    stickers: (Array.isArray(raw.stickers) ? raw.stickers : []).slice(0, 30).filter((s) => STICKERS.includes(s?.name)).map((s) => ({
-      name: s.name, x: within(s.x, 0, 100, 50), y: within(s.y, 0, 100, 50), size: within(s.size, 0.4, 3, 1), turn: within(s.turn, -3600, 3600, 0),
-    })),
+    stampArt: readArt(raw.stampArt),
+    paper: oneOf(raw.paper, Object.keys(PAPERS), 'lined'),
+    tint: colour(raw.tint),
+    paperArt: readArt(raw.paperArt),
+    pen: oneOf(raw.pen, Object.keys(PENS), 'hand'),
+    ink: colour(raw.ink),
+    stickers: (Array.isArray(raw.stickers) ? raw.stickers : []).slice(0, MOST_STICKERS).flatMap(readSticker),
+    files: [...filesOf(raw).flatMap(partIds), ...ids(raw.media?.parts), ...(Array.isArray(raw.media?.preview) ? ids(raw.media.preview) : [])],
     media: readMedia(raw.media),
   };
 }
@@ -84,11 +125,47 @@ export function lettering([file, width, height, alt]) {
 
 export const sticker = (name) => el('img', { src: `assets/stickers/${name}.svg`, alt: '', draggable: false });
 
-export const stamp = (name) => el('span', { className: 'stamp' }, el('span', { className: `stamp-art stamp-${name}` }, sticker(name)));
+// Pictures that arrived are fetched and unlocked by the app. A draft's own pictures are already here.
+let fetchArt = () => Promise.reject(new Error('Nothing fetches pictures yet'));
+export const fetchArtWith = (fetcher) => { fetchArt = fetcher; };
+const arriving = new Set();
+export const artReady = () => Promise.all(arriving);
+function artImage(art, className = '') {
+  const image = el('img', { className, alt: '', draggable: false });
+  if (art.url) image.src = art.url;
+  else {
+    const arrival = fetchArt(art).then((url) => { image.src = url; return image.decode(); }).catch(() => {}).finally(() => arriving.delete(arrival));
+    arriving.add(arrival);
+  }
+  return image;
+}
 
-export function placeSticker(node, { x, y, size, turn }) {
+const STAMP_COLOURS = 6;
+export const stamp = (name, art) => el('span', { className: 'stamp' },
+  el('span', { className: art ? `stamp-art${art.fill ? ' filled' : ''}` : `stamp-art tint-${STAMPS.indexOf(name) % STAMP_COLOURS} stamp-${name}` }, art ? artImage(art) : sticker(name)));
+
+export const stickerName = (one) => one.words ?? one.name?.replaceAll('-', ' ') ?? 'Picture';
+
+export function stickerFace(one) {
+  const face = el('span', { className: `sticker-face${one.flip ? ' flipped' : ''}` });
+  if (one.name) face.append(sticker(one.name));
+  else if (one.words) {
+    face.classList.add('worded');
+    face.dataset.pen = one.pen;
+    if (one.ink) face.style.setProperty('--pen-ink', one.ink);
+    face.textContent = one.words;
+  } else {
+    face.classList.add(`shape-of-${one.shape}`);
+    face.style.setProperty('--ratio', one.shape === 'round' || one.shape === 'heart' ? 1 : one.ratio);
+    face.append(el('span', {}, artImage(one.art)));
+  }
+  return face;
+}
+
+// `down` is measured in widths of the paper, so a sticker stays beside the same words when the letter grows.
+export function placeSticker(node, { x, y, down, size, turn }) {
   node.style.left = `${x}%`;
-  node.style.top = `${y}%`;
+  node.style.top = down === undefined ? `${y}%` : `${down}cqw`;
   node.style.setProperty('--size', size);
   node.style.rotate = `${turn}deg`;
 }
@@ -115,7 +192,7 @@ export function postmark(date, place) {
 export const envelopeFront = (post) => el('span', { className: 'envelope-front' },
   el('span', { className: 'envelope-face' },
     el('span', { className: 'envelope-for', textContent: `For ${post.forWhom}` }),
-    stamp(post.stamp),
+    stamp(post.stamp, post.stampArt),
     postmark(post.at ?? new Date(), post.place)));
 
 // Shrinks text until it fits its box. The same text gives the same size on every screen.
@@ -195,29 +272,48 @@ const builders = {
     const back = el('div', { className: 'face back' },
       words('text', post, edit, { label: 'Your message', max: FORMATS.postcard.max, hint: 'Write your message here', className: 'hand message', fitTo: '6.4 3.6' }),
       el('div', { className: 'address' },
-        stamp(post.stamp), postmark(post.at ?? new Date(), post.place),
+        stamp(post.stamp, post.stampArt), postmark(post.at ?? new Date(), post.place),
         ...(edit || post.place ? [el('div', { className: 'from-line' }, el('span', { textContent: 'Posted from' }), place)] : [])));
     return [el('div', { className: 'card' }, front, back)];
   },
 
   poster: (post, edit) => [
     el('div', { className: 'sheet surface' },
-      ...(post.media ? mediaBox(post, 'cover') : [el('div', { className: 'motif' }, sticker(post.stamp))]),
+      ...(post.media ? mediaBox(post, 'cover') : [el('div', { className: 'motif' }, post.stampArt ? artImage(post.stampArt) : sticker(post.stamp))]),
       el('div', { className: 'poster-words' },
         words('title', post, edit, { label: 'Headline', max: 60, hint: 'Your headline', className: 'headline', fitTo: '17 6' }),
         ...(edit || post.text ? [words('text', post, edit, { label: 'Small print', max: FORMATS.poster.max, hint: 'A line underneath', className: 'small-print', fitTo: '5 2' })] : []))),
   ],
 };
 
+// Dark paper gets light words and the other way round.
+export function dress(node, { paper = 'lined', tint, pen = 'hand', ink, paperArt }) {
+  node.dataset.paper = paper;
+  node.dataset.pen = pen;
+  node.classList.toggle('papered', Boolean(tint || paperArt || paper !== 'lined'));
+  if (tint) {
+    const [r, g, b] = [1, 3, 5].map((at) => (parseInt(tint.slice(at, at + 2), 16) / 255) ** 2.2);
+    node.style.setProperty('--paper', tint);
+    node.style.setProperty('--ink', 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.24 ? '#1f2a44' : '#fff6e4');
+  }
+  if (ink) node.style.setProperty('--pen-ink', ink);
+}
+
 export function buildPiece(post, edit) {
   const piece = el('div', { className: `piece${edit ? ' editing' : ''}` }, ...builders[post.format](post, edit));
   piece.dataset.format = post.format;
   piece.dataset.occasion = post.occasion;
+  dress(piece, post);
+  if (post.paperArt) {
+    piece.classList.add('pictured');
+    const sheets = post.format === 'postcard' ? (post.media ? [] : ['.front']) : post.format === 'poster' ? (post.media ? [] : ['.sheet']) : ['.paper'];
+    for (const sheet of sheets) piece.querySelector(sheet).prepend(artImage(post.paperArt, 'paper-art'));
+  }
   const layer = el('div', { className: 'stickers' });
   piece.querySelector('.surface').append(layer);
   if (!edit) {
     for (const one of post.stickers) {
-      const node = el('span', { className: 'sticker' }, sticker(one.name));
+      const node = el('span', { className: 'sticker' }, stickerFace(one));
       placeSticker(node, one);
       layer.append(node);
     }
@@ -243,6 +339,7 @@ export function buildTile(post) {
   const tile = el('span', { className: 'tile' });
   tile.dataset.format = post.format;
   tile.dataset.occasion = post.occasion;
+  dress(tile, post);
   const line = post.format === 'poster' ? post.title || post.text : post.text;
   if (post.media && (post.format === 'postcard' || post.format === 'poster' || !line)) {
     tile.append(el('span', { className: 'tile-picture' }));
@@ -253,6 +350,6 @@ export function buildTile(post) {
     tile.append(el('span', { className: 'tile-words', textContent: line }));
   }
   if (post.media && !tile.querySelector('.tile-picture')) tile.append(el('span', { className: 'tile-picture tile-print' }));
-  for (const one of post.stickers.slice(0, 2)) tile.append(el('span', { className: 'tile-sticker' }, sticker(one.name)));
+  for (const one of post.stickers.filter(({ name }) => name && !name.endsWith('-tape')).slice(-2)) tile.append(el('span', { className: 'tile-sticker' }, sticker(one.name)));
   return tile;
 }

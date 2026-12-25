@@ -6,11 +6,24 @@ export const OCCASIONS = {
   valentine: { name: 'Valentine’s', lettering: ['valentine', 1397, 222, 'My Valentine'], stamp: 'lips', shower: ['heart', 'lips'] },
   birthday: { name: 'Birthday', lettering: ['birthday', 1398, 254, 'Happy birthday'], stamp: 'cake', shower: ['balloon', 'cake', 'gift'] },
   anniversary: { name: 'Anniversary', lettering: ['anniversary', 1396, 208, 'Happy anniversary'], stamp: 'ring', shower: ['ring', 'heart', 'fizz'] },
+  miss: { name: 'Missing you', lettering: ['miss', 1395, 240, 'Missing you'], stamp: 'globe', shower: ['heart', 'plane'] },
+  hugs: { name: 'Sending hugs', lettering: ['hugs', 1394, 218, 'Sending hugs'], stamp: 'teddy', shower: ['teddy', 'heart'] },
+  thanks: { name: 'Thank you', lettering: ['thanks', 1397, 347, 'Thank you'], stamp: 'tulip', shower: ['tulip', 'flower'] },
+  sorry: { name: 'Sorry', lettering: ['sorry', 1396, 309, 'So sorry'], stamp: 'cloud', shower: ['two-hearts', 'cloud'] },
+  proud: { name: 'So proud', lettering: ['proud', 1398, 401, 'So proud'], stamp: 'crown', shower: ['star', 'crown'] },
+  luck: { name: 'Good luck', lettering: ['luck', 1396, 227, 'Good luck'], stamp: 'rainbow', shower: ['star', 'rainbow'] },
+  getwell: { name: 'Get well', lettering: ['getwell', 1393, 180, 'Get well soon'], stamp: 'tea', shower: ['sunflower', 'tea'] },
+  morning: { name: 'Good morning', lettering: ['morning', 1396, 276, 'Good morning'], stamp: 'coffee', shower: ['sun', 'croissant'] },
+  night: { name: 'Good night', lettering: ['night', 1394, 261, 'Good night'], stamp: 'moon', shower: ['moon', 'star'] },
+  visit: { name: 'See you soon', lettering: ['visit', 1398, 271, 'See you soon'], stamp: 'suitcase', shower: ['plane', 'suitcase'] },
+  sunny: { name: 'On holiday', lettering: ['sunny', 1395, 233, 'Hello sunshine'], stamp: 'wave', shower: ['sun', 'ice-cream'] },
+  easter: { name: 'Easter', lettering: ['easter', 1397, 202, 'Happy Easter'], stamp: 'easter-egg', shower: ['easter-egg', 'bunny'] },
+  halloween: { name: 'Halloween', lettering: ['halloween', 1396, 214, 'Happy Halloween'], stamp: 'pumpkin', shower: ['ghost', 'pumpkin'] },
+  diwali: { name: 'Diwali', lettering: ['diwali', 1392, 221, 'Happy Diwali'], stamp: 'diya', shower: ['diya', 'sparkles'] },
+  eid: { name: 'Eid', lettering: ['eid', 1397, 274, 'Eid Mubarak'], stamp: 'lantern', shower: ['lantern', 'star'] },
+  holi: { name: 'Holi', lettering: ['holi', 1397, 265, 'Happy Holi'], stamp: 'butterfly', shower: ['flower', 'sparkles'] },
 };
 export const SANTA = ['santa', 1597, 342, 'Dear Santa'];
-
-export const STICKERS = ['heart', 'lips', 'star', 'sun', 'moon', 'flower', 'strawberry', 'cat', 'tea', 'plane', 'balloon', 'cake', 'gift', 'fizz', 'ring', 'snowflake', 'pudding', 'hat'];
-export const STAMPS = ['plane', 'heart', 'lips', 'sun', 'moon', 'flower', 'cat', 'tea', 'cake', 'fizz', 'ring', 'pudding', 'snowflake'];
 
 // The days the two of them share, saved as YYYY-MM-DD.
 const SHARED = {

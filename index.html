@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; font-src 'self'; connect-src https://firestore.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data: https://thumb.wikimedia.org; media-src blob:; font-src 'self'; connect-src 'self' https://firestore.googleapis.com https://api.iconify.design https://commons.wikimedia.org https://thumb.wikimedia.org https://*.giphy.com https://images.unsplash.com https://images.pexels.com https://cdn.pixabay.com https://upload.wikimedia.org; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
@@ -49,6 +49,7 @@
         <h2>Everything you have sent each other</h2>
         <ul class="wall-list" id="wall-list"></ul>
       </section>
+      <button type="button" class="quiet" id="earlier" hidden>Show earlier post</button>
 
       <div class="ask-row">
         <button type="button" class="quiet" id="ask">Ask for their wish</button>
@@ -72,27 +73,48 @@
           <p class="note" id="count-left"></p>
         </div>
 
-        <div class="area-media">
-          <div class="media-row">
-            <label class="file"><input type="file" id="media-file" accept="image/*,video/*"><span id="media-label">Add a photo, GIF or video</span></label>
-            <button type="button" class="quiet" id="media-remove" hidden>Take it off</button>
+        <div class="tools" id="tools">
+          <div class="sticker-bar" id="sticker-bar" role="toolbar" aria-label="Change this sticker" hidden>
+            <button type="button" data-do="smaller" aria-label="Smaller" title="Smaller"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            <button type="button" data-do="bigger" aria-label="Bigger" title="Bigger"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+            <button type="button" data-do="left" aria-label="Turn left" title="Turn left"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v5h5M5.6 10A7.5 7.5 0 1 1 5 14"/></svg></button>
+            <button type="button" data-do="right" aria-label="Turn right" title="Turn right"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v5h-5M18.4 10A7.5 7.5 0 1 0 19 14"/></svg></button>
+            <button type="button" data-do="flip" aria-label="Flip" title="Flip"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M9 7 4 17h5zM15 7l5 10h-5z"/></svg></button>
+            <button type="button" data-do="shape" aria-label="Change shape" title="Change shape"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20C2 13 4 5 9 5q2 0 3 2 1-2 3-2c5 0 7 8-3 15z"/></svg></button>
+            <button type="button" data-do="back" aria-label="Put behind the others" title="Put behind the others"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h11v11H4zM9 18v2h11V9h-2"/></svg></button>
+            <button type="button" data-do="copy" aria-label="Add another one" title="Add another one"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 8h12v12H8zM16 5V4H4v12h1"/></svg></button>
+            <button type="button" data-do="remove" aria-label="Remove" title="Remove"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/></svg></button>
           </div>
-          <p class="note" id="media-hint" hidden>On postcards and posters, videos play like moving pictures, without sound.</p>
+          <div class="tool-tabs" id="tool-tabs">
+            <button type="button" data-tool="stickers" aria-expanded="false" aria-controls="tool-stickers">Stickers</button>
+            <button type="button" data-tool="words" aria-expanded="false" aria-controls="tool-words">Words</button>
+            <button type="button" data-tool="paper" aria-expanded="false" aria-controls="tool-paper">Paper</button>
+            <button type="button" data-tool="pens" aria-expanded="false" aria-controls="tool-pens">Pen</button>
+            <button type="button" data-tool="stamps" aria-expanded="false" aria-controls="tool-stamps">Stamp</button>
+            <button type="button" data-tool="photo" aria-expanded="false" aria-controls="tool-photo">Photo</button>
+          </div>
+          <div class="tool-panels" id="tool-panels" hidden>
+            <div class="tool" id="tool-stickers" hidden></div>
+            <div class="tool" id="tool-words" hidden></div>
+            <div class="tool" id="tool-paper" hidden></div>
+            <div class="tool" id="tool-pens" hidden></div>
+            <div class="tool" id="tool-stamps" hidden></div>
+            <div class="tool" id="tool-photo" hidden>
+              <div class="media-row">
+                <label class="file"><input type="file" id="media-file" accept="image/*,video/*"><span id="media-label">Add a photo, GIF or video</span></label>
+                <button type="button" class="quiet" id="media-remove" hidden>Take it off</button>
+              </div>
+              <p class="note" id="media-hint" hidden>On postcards and posters, videos play like moving pictures, without sound.</p>
+            </div>
+          </div>
         </div>
-        <fieldset class="area-stickers">
-          <legend>Stickers</legend>
-          <div class="scroller" id="sticker-tray"></div>
-        </fieldset>
-        <fieldset class="area-stamps">
-          <legend>Stamp</legend>
-          <div class="choices scroller" id="stamps"></div>
-        </fieldset>
 
         <div class="area-send">
           <p class="error" id="compose-error" role="alert"></p>
           <button type="submit" id="send">Send</button>
         </div>
       </form>
+      <button type="button" class="quiet" id="stop" hidden>Stop sending</button>
     </section>
 
     <section id="us" hidden>
@@ -114,6 +136,25 @@
       <div>
         <h2>Coming up</h2>
         <ul class="coming" id="coming"></ul>
+
+        <div class="keep">
+          <h2>Keep a copy</h2>
+          <p>Every letter you have sent each other in one ZIP file, with all photos and videos in full size.</p>
+          <div class="keep-kinds" id="keep-kinds">
+            <button type="button" data-kind="pdf">As PDFs</button>
+            <button type="button" data-kind="picture">As pictures</button>
+            <button type="button" data-kind="text">As text</button>
+          </div>
+          <p class="note" id="keep-note" role="status"></p>
+          <div class="keep-kinds" id="keep-files"></div>
+        </div>
+
+        <div class="keep">
+          <h2>Space</h2>
+          <p id="space">Adding up your photos and videos…</p>
+          <label class="tick"><input type="checkbox" id="paid"> Our Firebase project is on the paid plan, so don’t stop at the free 1 GB</label>
+          <p class="note" id="paid-note" role="status"></p>
+        </div>
       </div>
     </section>
 
@@ -130,8 +171,16 @@
       <div class="reader-actions">
         <button type="button" id="reader-flip" hidden></button>
         <button type="button" id="reader-reply">Write back</button>
+        <button type="button" class="quiet" id="reader-download" aria-expanded="false" aria-controls="reader-kinds">Download</button>
         <button type="button" class="quiet" id="reader-remove">Remove</button>
       </div>
+      <div class="reader-actions" id="reader-kinds" hidden>
+        <button type="button" data-kind="picture">Picture</button>
+        <button type="button" data-kind="pdf">PDF</button>
+        <button type="button" data-kind="text">Text</button>
+        <button type="button" data-kind="original" id="reader-original"></button>
+      </div>
+      <p class="note" id="reader-saved" role="status"></p>
     </div>
   </dialog>
 

@@ -11,7 +11,7 @@ service cloud.firestore {
         allow create: if isOurs(box) && isId(id) && isLetter(request.resource.data);
       }
       match /media/{id} {
-        allow get, delete: if isOurs(box);
+        allow read, delete: if isOurs(box);
         allow create: if isOurs(box) && isId(id) && isMedia(request.resource.data);
       }
     }
@@ -32,9 +32,10 @@ service cloud.firestore {
     }
 
     function isMedia(d) {
-      return d.keys().hasOnly(['iv', 'data'])
+      return d.keys().hasOnly(['iv', 'data', 'size'])
         && d.iv is bytes && d.iv.size() == 12
-        && d.data is bytes && d.data.size() <= 1000016;
+        && d.data is bytes && d.data.size() <= 1000016
+        && d.get('size', d.data.size()) == d.data.size();
     }
   }
 }
