@@ -1,5 +1,5 @@
 // Moving stickers around on the paper: one finger moves, two fingers resize and turn.
-import { SHAPES, el, placeSticker, stickerFace, stickerName } from './pieces.js?v=5bc8d859e0';
+import { SHAPES, copyOf, el, placeSticker, stickerFace, stickerName } from './pieces.js?v=447ac67224';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -173,16 +173,11 @@ export function layStickers(nextPiece, list) {
   }, { capture: true });
 }
 
-// Where the words are, line by line. A text field doesn't tell, so a copy of it is laid out and measured.
+// Where the words are, line by line.
 function writing() {
   const field = $('desk').querySelector('textarea[name="text"]');
-  const box = field?.getBoundingClientRect();
-  if (!box?.width || !field.value.trim()) return [];
-  const look = getComputedStyle(field);
-  const copy = el('div', { textContent: field.value });
-  for (const name of ['font', 'letterSpacing', 'padding', 'textAlign']) copy.style[name] = look[name];
-  Object.assign(copy.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, boxSizing: 'border-box', whiteSpace: 'pre-wrap', overflowWrap: 'break-word', visibility: 'hidden' });
-  document.body.append(copy);
+  if (!field?.offsetWidth || !field.value.trim()) return [];
+  const copy = copyOf(field);
   const range = document.createRange();
   range.selectNodeContents(copy);
   const lines = [...range.getClientRects()].filter(({ width }) => width > 1);

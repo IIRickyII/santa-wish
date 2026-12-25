@@ -1,9 +1,9 @@
-import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js?v=5bc8d859e0';
-import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js?v=5bc8d859e0';
-import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js?v=5bc8d859e0';
-import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js?v=5bc8d859e0';
-import { makeFile, makeZips } from './download.js?v=5bc8d859e0';
-import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js?v=5bc8d859e0';
+import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js?v=447ac67224';
+import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js?v=447ac67224';
+import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js?v=447ac67224';
+import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js?v=447ac67224';
+import { makeFile, makeZips } from './download.js?v=447ac67224';
+import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js?v=447ac67224';
 
 const $ = (id) => document.getElementById(id);
 
@@ -245,6 +245,7 @@ function setStage(post) {
   if (!reader.open) reader.showModal();
   reader.scrollTop = 0;
   fitAll(piece);
+  document.fonts.ready.then(() => { if (piece.isConnected) fitAll(piece); }); // handwriting may arrive a moment later
   return piece;
 }
 

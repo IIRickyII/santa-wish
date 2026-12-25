@@ -270,7 +270,7 @@ nav button[aria-pressed="true"] { background: var(--on); color: var(--button-ink
 ::placeholder { color: inherit; opacity: .62; }
 
 .paper { padding: 8cqw 7cqw 7cqw; border-radius: 3px; background: var(--paper); box-shadow: 0 1px 2px rgb(var(--cast) / .35), 0 18px 40px -14px rgb(var(--cast) / .6); }
-.hand { font: calc(8.2cqw * var(--pen-size, 1))/10cqw var(--pen, var(--hand)); }
+.hand { font: calc(8.2cqw * var(--pen-size, 1) * var(--squeeze, 1))/10cqw var(--pen, var(--hand)); }
 .hand, .headline, .small-print, .place-line { color: var(--pen-ink, inherit); }
 .ruled {
   min-height: 60cqw;
@@ -278,17 +278,22 @@ nav button[aria-pressed="true"] { background: var(--on); color: var(--button-ink
   background: var(--lines, none);
 }
 .ruled.short { min-height: 30cqw; }
-.printed, .row span { font-weight: 600; font-size: 1.0625rem; }
+.broken { white-space: pre; }
+.printed, .row span { display: block; font-weight: 600; font-size: 4.8cqw; line-height: 7cqw; }
 .printed + .words { margin-top: 1cqw; }
-.words + .printed { margin-top: 5cqw; }
 .row { display: block; margin-top: 5cqw; }
-.piece input { height: 12cqw; border-bottom: 1.5px solid var(--rule); }
+.piece input, .line { height: 12cqw; border-bottom: 1.5px solid var(--rule); }
+.line { line-height: calc(12cqw - 1.5px); }
+.piece > .row { margin-top: 1rem; color: var(--on); }
+.piece > .row span { font-size: 1.0625rem; line-height: 1.5; }
+.piece > .row input { height: 2.75rem; margin-top: .375rem; padding: .5rem .875rem; border: 0; border-radius: .625rem; background: #fffdf8; color: #1f2a44; font: 1.0625rem system-ui, sans-serif; }
 .row:focus-within input, .ruled:focus { --rule: var(--ink); }
 .piece [aria-invalid="true"] { --rule: var(--error); box-shadow: 0 2px 0 var(--error); }
 .paper a { display: inline-block; max-width: 100%; padding-block: .5rem; overflow-wrap: anywhere; color: inherit; font-weight: 600; text-underline-offset: .2em; }
 
 .letterhead { display: flex; align-items: end; justify-content: space-between; min-height: 18cqw; margin-bottom: 4cqw; }
 .letterhead .from-line { position: static; flex: 0 1 44cqw; min-width: 0; }
+.letterhead .from-line span { font-size: 3.4cqw; }
 .postal { position: relative; flex: none; width: 13cqw; margin-left: auto; }
 .letterhead .postal { width: 15cqw; }
 .address .postal, .sheet > .postal { position: absolute; right: 0; top: 0; }

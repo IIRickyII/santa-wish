@@ -1,11 +1,11 @@
 // The tray under the paper: stickers, words, paper, pens, stamps and pictures.
-import { INKS, OURS, PAPERS, PENS, PHRASES, STAMPS, TINTS } from './stickers.js?v=5bc8d859e0';
-import { MOST_STICKERS, dress, el, stamp, sticker, stickerFace } from './pieces.js?v=5bc8d859e0';
-import { SETS, SITES, fetchPicture, findPhotos, findStickers, loadStickers, makeSticker, pasted } from './imports.js?v=5bc8d859e0';
-import { readMediaFile } from './media.js?v=5bc8d859e0';
-import { restyle, selectedSticker, stick } from './sticking.js?v=5bc8d859e0';
-import { draft, drawPiece, redress, takeMedia } from './composer.js?v=5bc8d859e0';
-import { GLIDE, isCalm } from './motion.js?v=5bc8d859e0';
+import { INKS, OURS, PAPERS, PENS, PHRASES, STAMPS, TINTS } from './stickers.js?v=447ac67224';
+import { MOST_STICKERS, dress, el, stamp, sticker, stickerFace } from './pieces.js?v=447ac67224';
+import { SETS, SITES, fetchPicture, findPhotos, findStickers, loadStickers, makeSticker, pasted } from './imports.js?v=447ac67224';
+import { readMediaFile } from './media.js?v=447ac67224';
+import { restyle, selectedSticker, stick } from './sticking.js?v=447ac67224';
+import { draft, drawPiece, redress, takeMedia } from './composer.js?v=447ac67224';
+import { GLIDE, isCalm } from './motion.js?v=447ac67224';
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 48;

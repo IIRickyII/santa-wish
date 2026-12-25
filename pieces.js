@@ -1,8 +1,8 @@
 // Draws what the two of you send: letters, postcards, posters, wishes, stamps and envelopes.
 // Sizes are in cqw (hundredths of the piece's own width), so a sticker sits in the same spot on every screen.
-import { OCCASIONS } from './occasions.js?v=5bc8d859e0';
-import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js?v=5bc8d859e0';
-import { partIds } from './letterbox.js?v=5bc8d859e0';
+import { OCCASIONS } from './occasions.js?v=447ac67224';
+import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js?v=447ac67224';
+import { partIds } from './letterbox.js?v=447ac67224';
 
 export const LIMIT = 20;
 export const MOST_STICKERS = 150; // one locked letter has room for about this many
@@ -103,6 +103,7 @@ export function readPost(raw, me) {
     occasion,
     title: string(raw.title),
     text: string(raw.type === 'wish' ? raw.wish : raw.text),
+    breaks: Array.isArray(raw.breaks) ? raw.breaks.filter(Number.isInteger) : null, // where its lines ended while it was written
     place: string(raw.place).replace(/\s+/g, ' ').trim(),
     price: within(raw.price, 0, 1e6, 0),
     link: string(raw.link),
@@ -165,7 +166,7 @@ export function stickerFace(one) {
   return face;
 }
 
-// `down` is measured in widths of the paper, so a sticker stays beside the same words when the letter grows.
+// `down` is measured in widths of the paper. All that lies on the paper is too, so a sticker stays beside the same words on every screen.
 export function placeSticker(node, { x, y, down, size, turn }) {
   node.style.left = `${x}%`;
   node.style.top = down === undefined ? `${y}%` : `${down}cqw`;
@@ -218,15 +219,52 @@ export function fit(node) {
   tooBig(low);
 }
 
+// A text field doesn't tell where its lines are, so a copy of it is laid out and measured. Take the copy away afterwards.
+export function copyOf(field) {
+  const [box, look] = [field.getBoundingClientRect(), getComputedStyle(field)];
+  const copy = el('div', { textContent: field.value });
+  for (const name of ['font', 'letterSpacing', 'padding', 'textAlign']) copy.style[name] = look[name];
+  Object.assign(copy.style, { position: 'fixed', left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, boxSizing: 'border-box', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', visibility: 'hidden' });
+  document.body.append(copy);
+  return copy;
+}
+
+// The places where a line was full. The other phone breaks its lines there too, so everything stays beside the same words.
+export function breaksOf(field) {
+  const copy = copyOf(field);
+  const line = parseFloat(getComputedStyle(copy).lineHeight);
+  const range = document.createRange();
+  const breaks = [];
+  let last = null; // the height of the line so far, or null after a line that was ended by hand
+  for (const { segment, index } of new Intl.Segmenter().segment(field.value)) {
+    if (segment.includes('\n')) {
+      last = null;
+      continue;
+    }
+    range.setStart(copy.firstChild, index);
+    range.setEnd(copy.firstChild, index + segment.length);
+    const { top, height } = range.getBoundingClientRect();
+    if (!height) continue;
+    if (last !== null && top > last + line / 2) breaks.push(index);
+    if (last === null || top > last + line / 2) last = top;
+  }
+  copy.remove();
+  return breaks;
+}
+
 /* ---------- The piece itself ---------- */
 
 // With `edit`, words become fields that report through edit(name, value). Otherwise they are plain text.
 function words(name, post, edit, { label, max, hint = '', className = '', fitTo }) {
   const node = edit
     ? el('textarea', { value: post[name], maxLength: max, rows: 1, placeholder: hint, ariaLabel: label, autocomplete: 'off', name })
-    : el('p', { textContent: post[name] });
+    : el('p', { textContent: post[name].replace(/\n$/, '\n\n') }); // a last empty line would not be shown
   node.className = `words ${className}`;
   if (fitTo) node.dataset.fit = fitTo;
+  else if (!edit && post.breaks) {
+    node.classList.add('broken');
+    node.textContent = [0, ...post.breaks].map((from, i) => post[name].slice(from, post.breaks[i]).replace(/ +$/, i < post.breaks.length ? '' : '$&')).join('\n').replace(/\n$/, '\n\n');
+  }
   if (edit) node.addEventListener('input', () => { edit(name, node.value); if (fitTo) fit(node); else if (node.matches('.ruled')) grow(node); });
   return node;
 }
@@ -280,12 +318,12 @@ const builders = {
     el('div', { className: 'paper surface' },
       ...letterhead(post, edit),
       words('text', post, edit, { label: 'Your letter', max: FORMATS.letter.max, hint: 'Write to them here', className: 'hand ruled' }),
-      ...pictures(post, edit, 'print'), ...adding(post, edit)),
+      ...pictures(post, edit, 'print')), ...adding(post, edit),
   ],
 
   wish: (post, edit) => {
     const { value: href } = readLink(post.link);
-    const row = (name, label, input) => el('label', { className: 'row' }, el('span', { textContent: label }), input);
+    const row = (label, input) => el('label', { className: 'row' }, el('span', { textContent: label }), input);
     const field = (name, value, props) => {
       const input = el('input', { type: 'text', name, value, autocomplete: 'off', className: 'hand', ...props });
       input.addEventListener('input', () => edit(name, input.value));
@@ -296,16 +334,15 @@ const builders = {
         ...letterhead(post, edit),
         el('p', { className: 'printed', textContent: 'I would love' }),
         words('text', post, edit, { label: 'I would love', max: FORMATS.wish.max, className: 'hand ruled short' }),
-        ...(edit
-          ? [
-            row('price', `It costs about (£${LIMIT} at most)`, field('price', post.price, { inputMode: 'decimal', maxLength: 8, placeholder: '£' })),
-            row('link', 'Link to it, if you have one', field('link', post.link, { inputMode: 'url', maxLength: 490, autocapitalize: 'none', spellcheck: false })),
-          ]
-          : [el('p', { className: 'printed', textContent: `It costs about ${pounds(post.price)}` })]),
+        edit
+          ? row(`It costs about (£${LIMIT} at most)`, field('price', post.price, { inputMode: 'decimal', maxLength: 8, placeholder: '£' }))
+          : el('div', { className: 'row' }, el('span', { textContent: 'It costs about' }), el('p', { className: 'hand line', textContent: pounds(post.price) })),
+        ...pictures(post, edit, 'print'),
         ...(!edit && href
           ? [el('a', { href, target: '_blank', rel: 'noopener noreferrer', textContent: `Open on ${new URL(href).hostname.replace(/^www\./, '')}` })]
-          : []),
-        ...pictures(post, edit, 'print'), ...adding(post, edit)),
+          : [])),
+      ...(edit ? [row('Link to it, if you have one', field('link', post.link, { inputMode: 'url', maxLength: 490, autocapitalize: 'none', spellcheck: false }))] : []),
+      ...adding(post, edit),
     ];
   },
 
@@ -360,6 +397,8 @@ export function buildPiece(post, edit) {
       placeSticker(node, one);
       layer.append(node);
     }
+    // Paper reaches at least as far down as its stickers do.
+    if (piece.querySelector('.paper')) piece.querySelector('.paper').style.minHeight = `${Math.max(0, ...post.stickers.map(({ down }) => down ?? 0))}cqw`;
   }
   return piece;
 }
@@ -372,7 +411,14 @@ function grow(node) {
   node.style.height = `${node.scrollHeight}px`;
 }
 
+// Another device may draw letters a touch wider. Lines that were full there still have to fit here.
+function squeeze(node) {
+  node.style.setProperty('--squeeze', 1);
+  if (node.scrollWidth > node.clientWidth + 1) node.style.setProperty('--squeeze', Math.max(0.5, node.clientWidth / node.scrollWidth));
+}
+
 export function fitAll(piece) {
+  piece.querySelectorAll('.broken').forEach(squeeze);
   piece.querySelectorAll('[data-fit]').forEach(fit);
   piece.querySelectorAll('textarea.ruled').forEach(grow);
 }
@@ -383,7 +429,7 @@ export function buildTile(post) {
   tile.dataset.format = post.format;
   tile.dataset.occasion = post.occasion;
   dress(tile, post);
-  const line = post.format === 'poster' ? post.title || post.text : post.text;
+  const line = (post.format === 'poster' ? post.title || post.text : post.text).trim();
   const count = post.media.length;
   if (count && (post.format === 'postcard' || post.format === 'poster' || !line)) {
     tile.append(el('span', { className: 'tile-picture' }));

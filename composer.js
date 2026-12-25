@@ -1,11 +1,11 @@
 // Making something to send: you write, stick and stamp directly on the real thing.
-import { OCCASIONS, SANTA } from './occasions.js?v=5bc8d859e0';
-import { FORMATS, LIMIT, MOST_MEDIA, buildPiece, dress, el, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js?v=5bc8d859e0';
-import { layStickers, startSticking } from './sticking.js?v=5bc8d859e0';
-import { showTools, startTools } from './tools.js?v=5bc8d859e0';
-import { readMediaFile } from './media.js?v=5bc8d859e0';
-import { planParts } from './letterbox.js?v=5bc8d859e0';
-import { GLIDE, isCalm, settled, swap } from './motion.js?v=5bc8d859e0';
+import { OCCASIONS, SANTA } from './occasions.js?v=447ac67224';
+import { FORMATS, LIMIT, MOST_MEDIA, breaksOf, buildPiece, dress, el, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js?v=447ac67224';
+import { layStickers, startSticking } from './sticking.js?v=447ac67224';
+import { showTools, startTools } from './tools.js?v=447ac67224';
+import { readMediaFile } from './media.js?v=447ac67224';
+import { planParts } from './letterbox.js?v=447ac67224';
+import { GLIDE, isCalm, settled, swap } from './motion.js?v=447ac67224';
 
 const $ = (id) => document.getElementById(id);
 const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', place: '', price: '', link: '', stamp: OCCASIONS[occasion].stamp, stampArt: null,
@@ -140,7 +140,8 @@ export function packDraft() {
     return null;
   }
   const { format, occasion, media } = draft;
-  const text = draft.text.trim();
+  const text = draft.text.trim() && draft.text; // empty lines above the words keep their place
+  const lines = piece.querySelector('.ruled');
   // Each file keeps its place in the letterbox between tries, so sending again carries on where it stopped.
   toSend = new Map();
   const plan = (blob) => {
@@ -162,6 +163,7 @@ export function packDraft() {
     paper: draft.paper, tint: draft.tint, pen: draft.pen, ink: draft.ink,
     ...(draft.paperArt && { paperArt: packArt(draft.paperArt) }),
     stickers: draft.stickers.map(packSticker),
+    ...(lines && text && { breaks: breaksOf(lines) }),
     ...(first && { media: first }),
     ...(more.length && { more }),
     ...(format === 'wish' && { type: 'wish', wish: text, price: readPrice(draft.price).value, link: readLink(draft.link).value }),

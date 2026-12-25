@@ -1,5 +1,5 @@
 // Turns letters into files you can keep: pictures, PDFs, text, and the photos and videos themselves.
-import { artReady, buildPiece, el, fillMedia, fitAll } from './pieces.js?v=5bc8d859e0';
+import { artReady, buildPiece, el, fillMedia, fitAll } from './pieces.js?v=447ac67224';
 
 const MOST_PIXELS = 16_000_000; // some phones can't draw more than this at once
 const WIDTH = 400; // laid out like on a phone, then drawn larger
@@ -154,7 +154,7 @@ const asText = (post, about) => new Blob([[
   post.place && `Posted from ${post.place}`,
   '',
   post.title,
-  post.text,
+  post.text.trim(),
   post.format === 'wish' && `It costs about £${post.price}`,
   post.link,
 ].filter((line) => line || line === '').join('\n').trimEnd(), '\n'], { type: 'text/plain;charset=utf-8' });
