@@ -1,5 +1,5 @@
 // Moving stickers around on the paper: one finger moves, two fingers resize and turn.
-import { SHAPES, copyOf, el, placeSticker, stickerFace, stickerName } from './pieces.js?v=447ac67224';
+import { SHAPES, copyOf, el, placeSticker, stickerFace, stickerName } from './pieces.js?v=8245019cf9';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
@@ -12,7 +12,7 @@ let stickers = []; // the draft's own list, changed in place
 let selected = null;
 let onChange = () => {};
 
-const unit = () => piece.clientWidth / 100; // one cqw in pixels
+const unit = () => (piece.matches('.envelope-front') ? layer : piece).clientWidth / 100; // one cqw in pixels
 const paperHeight = () => layer.clientHeight / unit();
 
 function keepInside(one) {
@@ -194,7 +194,7 @@ function freeSpot() {
   const box = area();
   const top = Math.max(0, -box.top) / unit() + 9;
   const bottom = Math.max(top, (Math.min(box.bottom, floor) - box.top) / unit() - 9);
-  const taken = [...layer.parentElement.querySelectorAll('.postal, .postmark, .from-line, .add-picture')].map((node) => node.getBoundingClientRect());
+  const taken = [...layer.parentElement.querySelectorAll('.postal, .envelope-stamp, .postmark, .from-line, .add-picture')].map((node) => node.getBoundingClientRect());
   const lines = [...writing(), ...taken].map((line) => ({ left: (line.left - box.left) / unit(), right: (line.right - box.left) / unit(), top: (line.top - box.top) / unit(), bottom: (line.bottom - box.top) / unit() }));
   const toWords = (x, down) => Math.min(...lines.map(({ left, right, top: high, bottom: low }) => Math.hypot(Math.max(left - x, 0, x - right), Math.max(high - down, 0, down - low))));
   let best = { room: -1 };

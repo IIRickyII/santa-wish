@@ -1,6 +1,6 @@
 # Dear You
 
-A private letterbox for two people who live apart. Send each other letters, postcards, posters and wishes all year, with a stamp, stickers and up to nine photos, GIFs and videos on each. Each one arrives as a sealed envelope to open, and can be downloaded as a picture, a PDF or text.
+A private letterbox for two people who live apart. Send each other letters, postcards, posters and wishes all year, with a stamp, stickers and up to nine photos, GIFs and videos on each. Each one arrives in a sealed envelope that you can decorate too, and can be downloaded as a picture, a PDF or text.
 
 The page changes its look for Christmas, New Year, Valentine's Day, both birthdays, your first date, your engagement and your wedding day. There are 22 occasions to write for, from "Missing you" to Diwali.
 

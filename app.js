@@ -1,9 +1,9 @@
-import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js?v=447ac67224';
-import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js?v=447ac67224';
-import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js?v=447ac67224';
-import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js?v=447ac67224';
-import { makeFile, makeZips } from './download.js?v=447ac67224';
-import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js?v=447ac67224';
+import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js?v=8245019cf9';
+import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js?v=8245019cf9';
+import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js?v=8245019cf9';
+import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js?v=8245019cf9';
+import { makeFile, makeZips } from './download.js?v=8245019cf9';
+import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js?v=8245019cf9';
 
 const $ = (id) => document.getElementById(id);
 
@@ -271,6 +271,19 @@ async function read(post, small, sealed = false) {
 
   offerDownloads(post);
 
+  // An envelope somebody dressed up is kept with its letter.
+  let kept = null;
+  $('reader-envelope').hidden = !post.decorated;
+  $('reader-envelope').textContent = 'See the envelope';
+  $('reader-envelope').onclick = () => swap(() => {
+    if (kept) kept.remove();
+    kept = kept ? null : envelopeFront(post);
+    if (kept) $('stage').append(kept);
+    piece.hidden = Boolean(kept);
+    $('reader-flip').hidden = Boolean(kept) || !card;
+    $('reader-envelope').textContent = kept ? `See the ${FORMATS[post.format].name.toLowerCase()}` : 'See the envelope';
+  });
+
   const card = piece.querySelector('.card');
   $('reader-flip').hidden = !card;
   if (card) {
@@ -284,7 +297,7 @@ async function read(post, small, sealed = false) {
     small.style.visibility = '';
     const tile = document.getElementById(`post-${post.id}`)?.firstChild;
     const at = tile?.getBoundingClientRect();
-    return sink(reader, piece, !$('reader-after').hidden && at?.width && at.bottom > 0 && at.top < innerHeight ? at : null);
+    return sink(reader, piece, !kept && !$('reader-after').hidden && at?.width && at.bottom > 0 && at.top < innerHeight ? at : null);
   };
 
   if (!sealed) await rise(piece, spot);
@@ -682,7 +695,7 @@ $('paid').addEventListener('change', async () => {
 
 if (secret) {
   box = await openLetterbox(project, secret);
-  startComposer({ look });
+  startComposer({ look, nameThem: () => nameOf(them) || 'them' });
   startDraft({ occasion: today() });
   for (const name of ['letterbox', 'write', 'us']) {
     $(`show-${name}`).addEventListener('click', () => {
@@ -696,10 +709,11 @@ if (secret) {
   }
   $('start').addEventListener('click', () => write(today()));
   $('asked-write').addEventListener('click', () => write(today(), 'wish'));
+  // Each lettering is only fetched once somebody picks it. Words written before it arrived are measured again.
+  document.fonts.addEventListener('loadingdone', () => { if (view === 'write') fitAll($('desk')); });
   $('nav').hidden = false;
   turnTo('letterbox');
   await refresh();
-  document.fonts.ready.then(() => { if (view === 'write') fitAll($('desk')); });
   const refreshIfVisible = (pause) => { if (!document.hidden && !reader.open) refresh(pause); };
   document.addEventListener('visibilitychange', () => refreshIfVisible(300_000));
   setInterval(refreshIfVisible, 60000); // every look counts towards the free limit

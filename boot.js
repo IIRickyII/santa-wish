@@ -10,7 +10,7 @@ async function startAfresh() {
 }
 
 try {
-  await import('./app.js?v=447ac67224');
+  await import('./app.js?v=8245019cf9');
   if (query.has('again')) history.replaceState(null, '', location.pathname + location.hash);
 } catch (error) {
   console.error(error);

@@ -1,6 +1,6 @@
 // The post in motion. Opening and sending each read as one gesture, and a tap skips to the end.
-import { el, envelopeFront, sticker } from './pieces.js?v=447ac67224';
-import { OCCASIONS } from './occasions.js?v=447ac67224';
+import { dress, el, envelopeFront, sticker } from './pieces.js?v=8245019cf9';
+import { OCCASIONS } from './occasions.js?v=8245019cf9';
 
 const OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';
@@ -47,6 +47,7 @@ function envelope(post) {
   for (const [name, node] of Object.entries(parts)) {
     node.classList.add('envelope', `envelope-${name}`);
     node.dataset.occasion = post.occasion;
+    dress(node, post.envelope);
     node.ariaHidden = 'true';
   }
   return parts;

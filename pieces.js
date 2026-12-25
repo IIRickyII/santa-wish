@@ -1,12 +1,13 @@
 // Draws what the two of you send: letters, postcards, posters, wishes, stamps and envelopes.
 // Sizes are in cqw (hundredths of the piece's own width), so a sticker sits in the same spot on every screen.
-import { OCCASIONS } from './occasions.js?v=447ac67224';
-import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js?v=447ac67224';
-import { partIds } from './letterbox.js?v=447ac67224';
+import { OCCASIONS } from './occasions.js?v=8245019cf9';
+import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js?v=8245019cf9';
+import { partIds } from './letterbox.js?v=8245019cf9';
 
 export const LIMIT = 20;
 export const MOST_STICKERS = 150; // one locked letter has room for about this many
 export const MOST_MEDIA = 9;
+const ON_ENVELOPE = 40; // characters
 export const FORMATS = {
   letter: { name: 'Letter', max: 3000 },
   postcard: { name: 'Postcard', max: 220 },
@@ -87,9 +88,21 @@ function readSticker(raw) {
   }];
 }
 
+const readStickers = (raw) => (Array.isArray(raw) ? raw : []).slice(0, MOST_STICKERS).flatMap(readSticker);
+
+const readPaper = (raw) => ({
+  paper: oneOf(raw.paper, Object.keys(PAPERS), 'lined'),
+  tint: colour(raw.tint),
+  paperArt: readArt(raw.paperArt),
+  pen: oneOf(raw.pen, Object.keys(PENS), 'hand'),
+  ink: colour(raw.ink),
+  stickers: readStickers(raw.stickers),
+});
+
 // Every stored file that belongs to something that was sent.
+const stickerFiles = (raw) => (Array.isArray(raw?.stickers) ? raw.stickers : []).map((one) => one?.art?.file);
 const mediaIn = (raw) => [raw.media, ...(Array.isArray(raw.more) ? raw.more : [])]; // the first photo or video, then the others
-export const filesOf = (raw) => [...mediaIn(raw).flatMap((one) => [one?.file, one?.preview]), raw.stampArt?.file, raw.paperArt?.file, ...(Array.isArray(raw.stickers) ? raw.stickers : []).map((one) => one?.art?.file), ...(Array.isArray(raw.files) ? raw.files : [])]
+export const filesOf = (raw) => [...mediaIn(raw).flatMap((one) => [one?.file, one?.preview]), raw.stampArt?.file, raw.paperArt?.file, raw.envelope?.paperArt?.file, ...stickerFiles(raw), ...stickerFiles(raw.envelope), ...(Array.isArray(raw.files) ? raw.files : [])]
   .filter((plan) => parts(plan).length);
 
 // Letters from the first, Christmas-only version have type "wish" and none of the newer details.
@@ -110,12 +123,9 @@ export function readPost(raw, me) {
     stamp: oneOf(raw.stamp, STAMPS, OCCASIONS[occasion].stamp),
     stampArt: readArt(raw.stampArt),
     stamped: raw.stamped === true, // earlier letters had their stamp on the envelope only
-    paper: oneOf(raw.paper, Object.keys(PAPERS), 'lined'),
-    tint: colour(raw.tint),
-    paperArt: readArt(raw.paperArt),
-    pen: oneOf(raw.pen, Object.keys(PENS), 'hand'),
-    ink: colour(raw.ink),
-    stickers: (Array.isArray(raw.stickers) ? raw.stickers : []).slice(0, MOST_STICKERS).flatMap(readSticker),
+    ...readPaper(raw),
+    decorated: Boolean(raw.envelope),
+    envelope: { ...readPaper(raw.envelope ?? {}), text: string(raw.envelope?.text).slice(0, ON_ENVELOPE), fit: within(raw.envelope?.fit, 3, 11, 11) },
     files: [...filesOf(raw).flatMap(partIds), ...ids(raw.media?.parts), ...(Array.isArray(raw.media?.preview) ? ids(raw.media.preview) : [])],
     media: mediaIn(raw).map(readMedia).filter(Boolean).slice(0, MOST_MEDIA),
   };
@@ -174,6 +184,15 @@ export function placeSticker(node, { x, y, down, size, turn }) {
   node.style.rotate = `${turn}deg`;
 }
 
+// Stickers that arrived stay where they were put.
+function layStill(layer, stickers) {
+  for (const one of stickers) {
+    const node = el('span', { className: 'sticker' }, stickerFace(one));
+    placeSticker(node, one);
+    layer.append(node);
+  }
+}
+
 const SVG = 'http://www.w3.org/2000/svg';
 function svg(tag, attributes, text = '') {
   const node = document.createElementNS(SVG, tag);
@@ -193,11 +212,32 @@ export function postmark(date, place) {
   return mark;
 }
 
-export const envelopeFront = (post) => el('span', { className: 'envelope-front' },
-  el('span', { className: 'envelope-face' },
-    el('span', { className: 'envelope-for', textContent: `For ${post.forWhom}` }),
-    stamp(post.stamp, post.stampArt),
-    postmark(post.at ?? new Date(), post.place)));
+// The closed envelope. It has paper, a pen and stickers of its own, and while you make it, its words are a field.
+export function envelopeFront(post, edit) {
+  const { envelope } = post;
+  const plain = `For ${post.forWhom}`;
+  const line = edit
+    ? words('text', envelope, edit, { label: 'What it says on the envelope', max: ON_ENVELOPE, hint: plain, className: 'envelope-for', fitTo: '11 3' })
+    : el('span', { className: 'envelope-for', textContent: envelope.text.trim() || plain });
+  if (edit) line.addEventListener('keydown', (event) => { if (event.key === 'Enter') event.preventDefault(); });
+  else if (envelope.text.trim()) line.style.setProperty('--fit', envelope.fit);
+  else {
+    // A long name is only measured once the envelope is on the page, and again when the handwriting has arrived.
+    line.dataset.fit = '11 3';
+    requestAnimationFrame(() => { fit(line); document.fonts.ready.then(() => fit(line)); });
+  }
+  const layer = el('span', { className: 'stickers' });
+  const front = el('span', { className: `envelope-front${edit ? ' editing' : ''}${envelope.paperArt ? ' pictured' : ''}` },
+    el('span', { className: 'envelope-face' },
+      ...(envelope.paperArt ? [artImage(envelope.paperArt, 'paper-art')] : []),
+      line,
+      el(edit ? 'button' : 'span', { className: 'envelope-stamp', ...(edit && { type: 'button', ariaLabel: 'Change the stamp' }) }, stamp(post.stamp, post.stampArt)),
+      postmark(post.at ?? new Date(), post.place),
+      layer));
+  dress(front, envelope);
+  if (!edit) layStill(layer, envelope.stickers);
+  return front;
+}
 
 export const isTooFull = (node) => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1;
 
@@ -392,11 +432,7 @@ export function buildPiece(post, edit) {
   const layer = el('div', { className: 'stickers' });
   piece.querySelector('.surface').append(layer);
   if (!edit) {
-    for (const one of post.stickers) {
-      const node = el('span', { className: 'sticker' }, stickerFace(one));
-      placeSticker(node, one);
-      layer.append(node);
-    }
+    layStill(layer, post.stickers);
     // Paper reaches at least as far down as its stickers do.
     if (piece.querySelector('.paper')) piece.querySelector('.paper').style.minHeight = `${Math.max(0, ...post.stickers.map(({ down }) => down ?? 0))}cqw`;
   }

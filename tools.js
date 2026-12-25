@@ -1,11 +1,11 @@
 // The tray under the paper: stickers, words, paper, pens, stamps and pictures.
-import { INKS, OURS, PAPERS, PENS, PHRASES, STAMPS, TINTS } from './stickers.js?v=447ac67224';
-import { MOST_STICKERS, dress, el, stamp, sticker, stickerFace } from './pieces.js?v=447ac67224';
-import { SETS, SITES, fetchPicture, findPhotos, findStickers, loadStickers, makeSticker, pasted } from './imports.js?v=447ac67224';
-import { readMediaFile } from './media.js?v=447ac67224';
-import { restyle, selectedSticker, stick } from './sticking.js?v=447ac67224';
-import { draft, drawPiece, redress, takeMedia } from './composer.js?v=447ac67224';
-import { GLIDE, isCalm } from './motion.js?v=447ac67224';
+import { INKS, OURS, PAPERS, PENS, PHRASES, STAMPS, TINTS } from './stickers.js?v=8245019cf9';
+import { MOST_STICKERS, dress, el, stamp, sticker, stickerFace } from './pieces.js?v=8245019cf9';
+import { SETS, SITES, fetchPicture, findPhotos, findStickers, loadStickers, makeSticker, pasted } from './imports.js?v=8245019cf9';
+import { readMediaFile } from './media.js?v=8245019cf9';
+import { restyle, selectedSticker, stick } from './sticking.js?v=8245019cf9';
+import { decorated, draft, drawPiece, redress, takeMedia } from './composer.js?v=8245019cf9';
+import { GLIDE, isCalm } from './motion.js?v=8245019cf9';
 
 const $ = (id) => document.getElementById(id);
 const PAGE = 48;
@@ -14,9 +14,11 @@ const press = (props, ...inside) => el('button', { type: 'button', ...props }, .
 const say = (text) => { $('compose-error').textContent = text; };
 
 function change(what) {
-  const artwork = draft.paperArt ?? null;
-  Object.assign(draft, what, { touched: true });
-  if (draft.paperArt === artwork) redress('stamp' in what);
+  const target = 'stampArt' in what ? draft : decorated();
+  const artwork = target.paperArt;
+  Object.assign(target, what);
+  draft.touched = true;
+  if (target.paperArt === artwork) redress('stampArt' in what);
   else drawPiece();
   showTools();
 }
@@ -29,7 +31,7 @@ async function artFrom(blob) {
 }
 
 function addSticker(what) {
-  if (draft.stickers.length >= MOST_STICKERS) say(`That is ${MOST_STICKERS} stickers, which is as many as one piece can hold.`);
+  if (draft.stickers.length + draft.envelope.stickers.length >= MOST_STICKERS) say(`That is ${MOST_STICKERS} stickers, which is as many as one piece can hold.`);
   else stick(what);
 }
 
@@ -303,20 +305,26 @@ function paperPanel() {
     button.addEventListener('click', () => change({ paper, paperArt: null }));
     return button;
   }));
-  const tints = colours(TINTS, 'Any colour of paper', () => draft.tint || TINTS.Cream, (tint) => change({ tint }));
+  const tints = colours(TINTS, 'Any colour of paper', () => decorated().tint || TINTS.Cream, (tint) => change({ tint }));
   shows.paper.push(() => {
     tints.show();
+    const { paper, paperArt, tint } = decorated();
+    const envelope = decorated() !== draft;
     for (const button of prints.children) {
-      button.ariaPressed = String(!draft.paperArt && button.dataset.name === draft.paper);
-      dress(button.firstChild, { paper: button.dataset.name, tint: draft.tint });
+      const { name } = button.dataset;
+      button.ariaPressed = String(!paperArt && name === paper);
+      // An envelope has its striped edge where a letter has its lines.
+      button.hidden = envelope && ['airmail', 'notebook'].includes(name);
+      button.lastChild.textContent = envelope && name === 'lined' ? PAPERS.airmail : PAPERS[name];
+      dress(button.firstChild, { paper: envelope && name === 'lined' ? 'airmail' : name, tint });
     }
   });
   return [tints.row, prints, el('h3', { textContent: 'Or a picture as the background' }), finder('paper')];
 }
 
 function penPanel() {
-  const pens = penRow(() => draft.pen, (pen) => change({ pen }));
-  const inks = colours(INKS, 'Any colour of ink', () => draft.ink, (ink) => change({ ink }));
+  const pens = penRow(() => decorated().pen, (pen) => change({ pen }));
+  const inks = colours(INKS, 'Any colour of ink', () => decorated().ink, (ink) => change({ ink }));
   shows.pens.push(pens.show, inks.show);
   return [pens.row, inks.row];
 }
@@ -383,7 +391,7 @@ export function startTools() {
     if (tool) pickTool(tool);
   });
   $('desk').addEventListener('click', ({ target }) => {
-    if (target.closest('.postal button') && openTab()?.dataset.tool !== 'stamps') pickTool('stamps');
+    if (target.closest('.postal button, .envelope-stamp') && openTab()?.dataset.tool !== 'stamps') pickTool('stamps');
   });
   if (matchMedia('(min-width: 60rem)').matches) openTool('stickers');
 

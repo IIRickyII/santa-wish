@@ -1,21 +1,26 @@
 // Making something to send: you write, stick and stamp directly on the real thing.
-import { OCCASIONS, SANTA } from './occasions.js?v=447ac67224';
-import { FORMATS, LIMIT, MOST_MEDIA, breaksOf, buildPiece, dress, el, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js?v=447ac67224';
-import { layStickers, startSticking } from './sticking.js?v=447ac67224';
-import { showTools, startTools } from './tools.js?v=447ac67224';
-import { readMediaFile } from './media.js?v=447ac67224';
-import { planParts } from './letterbox.js?v=447ac67224';
-import { GLIDE, isCalm, settled, swap } from './motion.js?v=447ac67224';
+import { OCCASIONS, SANTA } from './occasions.js?v=8245019cf9';
+import { FORMATS, LIMIT, MOST_MEDIA, breaksOf, buildPiece, dress, el, envelopeFront, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js?v=8245019cf9';
+import { layStickers, startSticking } from './sticking.js?v=8245019cf9';
+import { showTools, startTools } from './tools.js?v=8245019cf9';
+import { readMediaFile } from './media.js?v=8245019cf9';
+import { planParts } from './letterbox.js?v=8245019cf9';
+import { GLIDE, isCalm, settled, swap } from './motion.js?v=8245019cf9';
 
 const $ = (id) => document.getElementById(id);
+const bare = () => ({ paper: 'lined', tint: '', paperArt: null, pen: 'hand', ink: '', stickers: [] });
 const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', place: '', price: '', link: '', stamp: OCCASIONS[occasion].stamp, stampArt: null,
-  paper: 'lined', tint: '', paperArt: null, pen: 'hand', ink: '', stickers: [], media: [],
+  ...bare(), media: [], envelope: { text: '', ...bare() },
   plans: new Map(), sent: new Set(), receipts: [] });
 
 export let draft = blank('everyday');
 let piece;
+let side = 'inside'; // or 'envelope': which of the two lies on the desk
+// Paper, pens and stickers go on whatever lies on the desk.
+export const decorated = () => (side === 'envelope' ? draft.envelope : draft);
+let forWhom = () => 'them';
 
-export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.price.trim() || draft.link.trim() || draft.stickers.length || draft.media.length);
+export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.price.trim() || draft.link.trim() || draft.stickers.length || draft.media.length || draft.envelope.text.trim() || draft.envelope.stickers.length);
 // Also true when only the paper, pen or occasion was chosen.
 export const isTouched = () => isStarted() || Boolean(draft.touched);
 
@@ -23,8 +28,34 @@ export const isTouched = () => isStarted() || Boolean(draft.touched);
 
 const isCover = () => draft.format === 'postcard' || draft.format === 'poster';
 
+// Remembers how large the words on the envelope are, so they look the same on the other phone.
+function noteFit() {
+  const line = piece?.querySelector('.envelope-for');
+  if (line) draft.envelope.fit = Number(line.style.getPropertyValue('--fit')) || 11;
+}
+
+// Safari lays out a new paper flat at first, and the page would jump to the top. So the desk keeps its height meanwhile.
+function putOnDesk() {
+  const desk = $('desk');
+  desk.style.minHeight = `${desk.offsetHeight}px`;
+  desk.replaceChildren(piece);
+  void desk.offsetHeight;
+  desk.style.minHeight = '';
+}
+
+function drawEnvelope() {
+  piece = envelopeFront({ ...draft, forWhom: forWhom(), at: new Date(), place: draft.place.trim() }, (name, value) => { draft.envelope[name] = value.replace(/\s+/g, ' '); });
+  putOnDesk();
+  fitAll(piece);
+  layStickers(piece, draft.envelope.stickers);
+  $('count-left').textContent = '';
+}
+
 export function drawPiece() {
   $('compose-error').textContent = '';
+  for (const button of $('sides').children) button.ariaPressed = String(button.dataset.side === side);
+  $('sides').firstElementChild.textContent = FORMATS[draft.format].name;
+  if (side === 'envelope') return drawEnvelope();
   piece = buildPiece({ ...draft, stamped: true, mine: true, at: new Date() }, (name, value) => {
     if (name === 'media') return takeOff(value);
     draft[name] = name === 'place' ? value.replace(/\s+/g, ' ') : value;
@@ -32,7 +63,7 @@ export function drawPiece() {
     if (name === 'text') drawCount();
     piece.querySelector(`[name="${name}"]`)?.removeAttribute('aria-invalid');
   });
-  $('desk').replaceChildren(piece);
+  putOnDesk();
   piece.querySelectorAll('.media').forEach((box, i) => fillMedia(box, draft.media[i].url, draft.media[i].video, isCover()));
   fitAll(piece);
   layStickers(piece, draft.stickers);
@@ -41,11 +72,11 @@ export function drawPiece() {
 
 // Another paper, pen or stamp changes what lies on the desk, without laying it out from scratch.
 export function redress(otherStamp) {
-  dress(piece, draft);
+  dress(piece, decorated());
   fitAll(piece);
   if (!otherStamp) return;
   const fresh = stamp(draft.stamp, draft.stampArt);
-  piece.querySelector('.postal .stamp').replaceWith(fresh);
+  piece.querySelector('.stamp').replaceWith(fresh);
   if (!isCalm()) fresh.animate([{ scale: 1.25, opacity: 0.4 }, { scale: 1, opacity: 1 }], { duration: 200, easing: GLIDE });
 }
 
@@ -82,6 +113,7 @@ const choice = (name, value, label, picture) => el('label', { className: `choice
 
 export function startDraft({ occasion, format, stamp: chosen }) {
   draft = { ...blank(occasion), ...(format && { format }), ...(chosen && { stamp: chosen }), place: draft.place };
+  side = 'inside';
   redrawAll();
 }
 
@@ -91,6 +123,13 @@ export function rememberPlace(place) {
 
 export function showComposer() {
   redrawAll();
+}
+
+function turnOver(next) {
+  noteFit();
+  side = next;
+  drawPiece();
+  showTools();
 }
 
 /* ---------- Checking and packing ---------- */
@@ -131,6 +170,8 @@ export const filesToSend = () => toSend;
 
 // Returns what will be locked and sent, or null after pointing at what is missing.
 export function packDraft() {
+  noteFit();
+  if (side === 'envelope') turnOver('inside'); // the letter is what goes into the envelope
   const problem = findProblem();
   $('compose-error').textContent = problem ? problem[1] : '';
   if (problem) {
@@ -154,15 +195,18 @@ export function packDraft() {
     ...(name && { name }), ...(words && { words, pen, ink }), ...(art && { art: packArt(art), ratio: +ratio.toFixed(3), shape }),
     x: +x.toFixed(2), down: +down.toFixed(2), size: +size.toFixed(3), turn: +(turn % 360).toFixed(1), ...(flip && { flip }),
   });
+  const packPaper = ({ paper, tint, pen, ink, paperArt, stickers }) => ({ paper, tint, pen, ink, ...(paperArt && { paperArt: packArt(paperArt) }), stickers: stickers.map(packSticker) });
+  const { envelope } = draft;
+  const written = envelope.text.trim();
+  const dressedUp = written || envelope.stickers.length || envelope.paperArt || envelope.tint || envelope.ink || envelope.paper !== 'lined' || envelope.pen !== 'hand';
   const [first, ...more] = media.map(({ type, width, height, blob, preview }) => ({ type, width, height, file: plan(blob), ...(preview && { preview: plan(preview) }) }));
   return {
     occasion,
     stamped: true,
     stamp: draft.stamp,
     ...(draft.stampArt && { stampArt: packArt(draft.stampArt) }),
-    paper: draft.paper, tint: draft.tint, pen: draft.pen, ink: draft.ink,
-    ...(draft.paperArt && { paperArt: packArt(draft.paperArt) }),
-    stickers: draft.stickers.map(packSticker),
+    ...packPaper(draft),
+    ...(dressedUp && { envelope: { ...packPaper(envelope), ...(written && { text: written, fit: envelope.fit }) } }),
     ...(lines && text && { breaks: breaksOf(lines) }),
     ...(first && { media: first }),
     ...(more.length && { more }),
@@ -191,8 +235,10 @@ export async function takeMedia(...files) {
       problem = error.friendly ? error.message : 'That file could not be read. Try another one.';
     }
   }
+  side = 'inside'; // photos go in the letter
   drawPiece();
   drawChoices();
+  showTools();
   $('compose-error').textContent = problem;
 }
 
@@ -203,8 +249,9 @@ function takeOff(i) {
   drawChoices();
 }
 
-export function startComposer({ look }) {
+export function startComposer({ look, nameThem }) {
   onLook = look;
+  forWhom = nameThem;
   const shape = (name) => el('span', { className: `shape shape-${name}`, ariaHidden: 'true' });
   $('formats').append(...Object.entries(FORMATS).map(([id, { name }]) => choice('format', id, name, shape(id))));
   $('occasions').append(...Object.entries(OCCASIONS).map(([id, { name }]) => {
@@ -220,11 +267,16 @@ export function startComposer({ look }) {
     const ownStamp = draft.stampArt || draft.stamp !== OCCASIONS[draft.occasion].stamp;
     draft[target.name] = target.value;
     draft.touched = true;
+    if (target.name === 'format') side = 'inside';
     if (target.name === 'occasion' && !ownStamp) draft.stamp = OCCASIONS[target.value].stamp;
     swap(() => {
       redrawAll(isCalm() ? 'auto' : 'smooth');
       return target.name === 'occasion' && settled($('desk'));
     });
+  });
+  $('sides').addEventListener('click', ({ target }) => {
+    const next = target.dataset.side;
+    if (next && next !== side) swap(() => { turnOver(next); return settled($('desk')); });
   });
   $('media-file').addEventListener('change', ({ target }) => {
     const files = [...target.files];

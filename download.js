@@ -1,5 +1,5 @@
 // Turns letters into files you can keep: pictures, PDFs, text, and the photos and videos themselves.
-import { artReady, buildPiece, el, fillMedia, fitAll } from './pieces.js?v=447ac67224';
+import { artReady, buildPiece, el, fillMedia, fitAll } from './pieces.js?v=8245019cf9';
 
 const MOST_PIXELS = 16_000_000; // some phones can't draw more than this at once
 const WIDTH = 400; // laid out like on a phone, then drawn larger

@@ -11,9 +11,9 @@
   <title>Dear You</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/nanum-pen.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="style.css?v=447ac67224">
-  <link rel="modulepreload" href="app.js?v=447ac67224">
-  <script src="boot.js?v=447ac67224" type="module"></script>
+  <link rel="stylesheet" href="style.css?v=8245019cf9">
+  <link rel="modulepreload" href="app.js?v=8245019cf9">
+  <script src="boot.js?v=8245019cf9" type="module"></script>
 </head>
 <body data-occasion="everyday">
   <header>
@@ -75,6 +75,10 @@
         </fieldset>
 
         <div class="area-desk">
+          <div class="sides" id="sides" role="group" aria-label="What lies on the desk">
+            <button type="button" data-side="inside" aria-pressed="true">Letter</button>
+            <button type="button" data-side="envelope" aria-pressed="false">Envelope</button>
+          </div>
           <div id="desk"></div>
           <p class="note" id="count-left"></p>
         </div>
@@ -167,7 +171,7 @@
     <noscript><p class="lead">Please turn on JavaScript to open your letterbox.</p></noscript>
   </main>
 
-  <dialog id="reader" aria-label="Your post">
+  <dialog id="reader" aria-label="Your post" tabindex="-1" autofocus>
     <button type="button" class="quiet" id="reader-close">Close</button>
     <div id="reader-title"></div>
     <div id="stage"></div>
@@ -176,6 +180,7 @@
       <div class="reader-actions">
         <button type="button" id="reader-flip" hidden></button>
         <button type="button" id="reader-reply">Write back</button>
+        <button type="button" class="quiet" id="reader-envelope" hidden>See the envelope</button>
         <button type="button" class="quiet" id="reader-download" aria-expanded="false" aria-controls="reader-kinds">Download</button>
         <button type="button" class="quiet" id="reader-remove">Remove</button>
       </div>
