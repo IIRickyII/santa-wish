@@ -2,92 +2,147 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src https://firestore.googleapis.com; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; font-src 'self'; connect-src https://firestore.googleapis.com; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#a5121f">
-  <meta name="description" content="Write to Santa and make a wish, up to £20.">
-  <title>Dear Santa</title>
+  <meta name="theme-color" content="#3c6a9e">
+  <meta name="description" content="A private letterbox for two.">
+  <title>Dear You</title>
   <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/nanum-pen.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" type="module"></script>
 </head>
-<body>
-  <main>
-    <h1><img src="assets/dear-santa.webp" width="1597" height="342" alt="Dear Santa"></h1>
-
-    <nav id="nav" aria-label="Letters" hidden>
-      <button type="button" id="show-write">Write a letter</button>
-      <button type="button" id="show-inbox">Letters to you<span id="count"></span></button>
+<body data-occasion="everyday">
+  <header>
+    <h1 id="title"></h1>
+    <nav id="nav" aria-label="Sections" hidden>
+      <button type="button" id="show-letterbox">Letterbox<span id="count"></span></button>
+      <button type="button" id="show-write">Write</button>
+      <button type="button" id="show-us">Us</button>
     </nav>
+  </header>
 
-    <section class="view" id="write" hidden>
-      <div class="intro">
-        <p>Make a wish for anything up to £20, and your Santa will get it for you this Christmas.</p>
-        <p class="asked" id="asked" hidden>Your Santa has asked what you would like.</p>
+  <main>
+    <section id="letterbox" hidden>
+      <p class="today" id="today" hidden></p>
+      <p class="note" id="sent-note" role="status" tabindex="-1"></p>
+      <p class="note" id="status" role="status">Fetching your letters…</p>
+
+      <div class="asked" id="asked" hidden>
+        <p id="asked-text"></p>
+        <button type="button" id="asked-write">Write a wish</button>
       </div>
 
-      <div>
-        <div class="desk">
-          <form class="paper" id="letter" novalidate>
-            <div class="field">
-              <label for="wish">This Christmas I would love</label>
-              <textarea id="wish" rows="3" maxlength="500" autocomplete="off" aria-describedby="wish-error"></textarea>
-              <p class="error" id="wish-error"></p>
-            </div>
+      <section id="sealed" hidden>
+        <h2 id="sealed-title"></h2>
+        <ul class="sealed-list" id="sealed-list"></ul>
+      </section>
 
-            <div class="field">
-              <label for="price">It costs about</label>
-              <div class="money">
-                <span aria-hidden="true">£</span>
-                <input id="price" type="text" inputmode="decimal" maxlength="8" autocomplete="off" aria-describedby="price-hint price-error">
-                <span class="hint" id="price-hint">£20 at most</span>
-              </div>
-              <p class="error" id="price-error"></p>
-            </div>
+      <div id="empty" hidden>
+        <p class="lead">Nothing here yet. The first letter is yours to write.</p>
+        <button type="button" id="start">Write the first one</button>
+      </div>
 
-            <div class="field">
-              <label for="link">Link to it <span class="hint">if you have one</span></label>
-              <input id="link" type="text" inputmode="url" maxlength="490" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="link-error">
-              <p class="error" id="link-error"></p>
-            </div>
+      <section id="wall" hidden>
+        <h2>Everything you have sent each other</h2>
+        <ul class="wall-list" id="wall-list"></ul>
+      </section>
 
-            <button type="submit" id="send">Send to Santa</button>
-            <p class="error" id="send-error" role="alert"></p>
-          </form>
+      <div class="ask-row">
+        <button type="button" class="quiet" id="ask">Ask for their wish</button>
+        <p class="note" id="ask-note" role="status"></p>
+      </div>
+    </section>
 
-          <div class="sent" id="sent" hidden>
-            <h2 id="sent-title" tabindex="-1">Santa has your letter</h2>
-            <p>Now you can be Santa too.</p>
-            <button type="button" class="ask">Ask for their wish</button>
-            <p class="ask-note" role="status"></p>
-            <button type="button" class="quiet" id="again">Write another letter</button>
-          </div>
+    <section id="write" hidden>
+      <form id="composer" novalidate>
+        <fieldset class="area-format">
+          <legend>What are you sending?</legend>
+          <div class="choices" id="formats"></div>
+        </fieldset>
+        <fieldset class="area-occasion">
+          <legend>What is it for?</legend>
+          <div class="choices scroller" id="occasions"></div>
+        </fieldset>
+
+        <div class="area-desk">
+          <div id="desk"></div>
+          <p class="note" id="count-left"></p>
         </div>
 
-        <section class="mine" id="mine" hidden>
-          <h2>Letters you have sent</h2>
-          <ul class="letters" id="mine-list"></ul>
-        </section>
-      </div>
+        <div class="area-media">
+          <div class="media-row">
+            <label class="file"><input type="file" id="media-file" accept="image/*,video/*"><span id="media-label">Add a photo, GIF or video</span></label>
+            <button type="button" class="quiet" id="media-remove" hidden>Take it off</button>
+          </div>
+          <p class="note" id="media-hint" hidden>On postcards and posters, videos play like moving pictures, without sound.</p>
+        </div>
+        <fieldset class="area-stickers">
+          <legend>Stickers</legend>
+          <div class="scroller" id="sticker-tray"></div>
+        </fieldset>
+        <fieldset class="area-stamps">
+          <legend>Stamp</legend>
+          <div class="choices scroller" id="stamps"></div>
+        </fieldset>
+
+        <div class="area-send">
+          <p class="error" id="compose-error" role="alert"></p>
+          <button type="submit" id="send">Send</button>
+        </div>
+      </form>
     </section>
 
-    <section class="view" id="inbox" hidden>
-      <div class="intro">
-        <p>You are Santa too. The wishes sent to you arrive here.</p>
-      </div>
+    <section id="us" hidden>
+      <form id="us-form">
+        <h2>The two of you</h2>
+        <p>On your own days, the app dresses up for you both.</p>
+        <div class="pair">
+          <label>Your name <input type="text" id="name-me" maxlength="24" autocomplete="off"></label>
+          <label>Their name <input type="text" id="name-them" maxlength="24" autocomplete="off"></label>
+        </div>
+        <fieldset class="birthday" id="birthday-me"><legend>Your birthday</legend></fieldset>
+        <fieldset class="birthday" id="birthday-them"><legend>Their birthday</legend></fieldset>
+        <label>Your first date <input type="date" id="date-firstDate"></label>
+        <label>Your engagement <input type="date" id="date-engagement"></label>
+        <label>Your wedding day <input type="date" id="date-wedding"></label>
+        <button type="submit" id="us-save">Save</button>
+        <p class="note" id="us-note" role="status"></p>
+      </form>
       <div>
-        <p class="status" id="inbox-status" role="status">Fetching your letters…</p>
-        <ul class="letters" id="inbox-list"></ul>
-        <button type="button" class="ask">Ask for their wish</button>
-        <p class="ask-note" role="status"></p>
+        <h2>Coming up</h2>
+        <ul class="coming" id="coming"></ul>
       </div>
     </section>
 
-    <p class="no-link" id="no-link" hidden>This page only opens from a private link. Go back to the message it came in and tap the whole link there.</p>
-    <noscript><p class="no-link">Please turn on JavaScript so your letter can reach Santa.</p></noscript>
+    <p class="lead" id="no-link" hidden>This page only opens from a private link. Go back to the message it came in and tap the whole link there.</p>
+    <noscript><p class="lead">Please turn on JavaScript to open your letterbox.</p></noscript>
   </main>
+
+  <dialog id="reader" aria-label="Your post">
+    <button type="button" class="quiet" id="reader-close">Close</button>
+    <div id="reader-title"></div>
+    <div id="stage"></div>
+    <div id="reader-after" hidden>
+      <p id="reader-note"></p>
+      <div class="reader-actions">
+        <button type="button" id="reader-flip" hidden></button>
+        <button type="button" id="reader-reply">Write back</button>
+        <button type="button" class="quiet" id="reader-remove">Remove</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Remove it?</h2>
+    <p id="confirm-text"></p>
+    <p class="error" id="confirm-error" role="alert"></p>
+    <div class="reader-actions">
+      <button type="button" class="quiet" id="confirm-no">Keep it</button>
+      <button type="button" id="confirm-yes">Remove</button>
+    </div>
+  </dialog>
 </body>
 </html>

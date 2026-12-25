@@ -1,19 +1,26 @@
-# Dear Santa
+# Dear You
 
-A private wish page for two people. Each of you writes to Santa for a gift of up to £20, and each of you is the other's Santa. You can also ask the other person to make a wish.
+A private letterbox for two people who live apart. Send each other letters, postcards, posters and wishes all year, with photos, GIFs, short videos, stickers and stamps. Each one arrives as a sealed envelope to open.
+
+The page changes its look for Christmas, New Year, Valentine's Day, both birthdays, your first date, your engagement and your wedding day.
 
 It is a plain web page on GitHub Pages with a free Firebase database behind it. There is nothing to build.
 
 ## What stays private
 
-- Letters are encrypted on your phone (AES-256-GCM) before they are saved. The database only holds scrambled text.
+- Words, photos, videos, names and dates are encrypted on your phone (AES-256-GCM) before they are saved. The database only holds scrambled data.
+- Photos are redrawn before they are sent, which removes the place and camera details stored inside them. GIFs and videos are sent as they are, so a video can still say where it was filmed.
 - The key is in your two private links, after the `#`. Browsers never send that part to a server, and it is not in this repository.
 - The links also say which database to use. A copy of this repository connects to nothing until its owner makes links of their own.
-- The database accepts new letters in one secret letterbox. Letters can't be changed or deleted from the page.
+- When one of you opens something, the other can see that it was opened.
 
-Treat the links like passwords: anyone who has one can read every letter. If you lose both, the letters can't be recovered.
+Treat the links like passwords: anyone who has one can read, add and remove everything. If you lose both, nothing can be recovered.
 
-The £20 limit is checked by the page. The database can't check it, because it can't read the letters.
+What the database and Google can still see is how many things were sent, when, and roughly how large the photos and videos are.
+
+## Limits
+
+Videos can be up to 20 MB and GIFs up to 8 MB. Firebase's free plan has a storage limit and daily limits. When a daily limit is reached, the page says so and works again the next day. Removing old videos frees space.
 
 ## Make your own
 
@@ -38,6 +45,8 @@ You need Node 22 or newer and a Google account.
 
 The `private` folder is ignored by Git. Keep it that way.
 
+If the rules change in a later version, run `node setup.mjs --rules` and repeat the deploy command. Your links stay the same.
+
 ## Credits
 
-The handwriting is [Nanum Pen Script](https://fonts.google.com/specimen/Nanum+Pen+Script), under the [SIL Open Font License](assets/OFL.txt).
+The handwriting is [Nanum Pen Script](https://fonts.google.com/specimen/Nanum+Pen+Script) ([licence](assets/OFL-nanum.txt)) and the poster lettering is [Bagel Fat One](https://fonts.google.com/specimen/Bagel+Fat+One) ([licence](assets/OFL-bagel.txt)). Both use the SIL Open Font License.

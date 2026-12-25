@@ -3,21 +3,38 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // One letterbox for one pair. Its name is a 256-bit secret that setup.mjs fills in, so it never reaches Git.
-    // Letters can be read and added there, never changed or deleted. Everything else is refused.
-    match /letterboxes/{box}/letters/{id} {
-      allow read: if isOurs(box);
-      allow create: if isOurs(box) && id.matches('[0-9a-f-]{36}') && isSealed(request.resource.data);
+    // Letters, and the parts of their photos and videos, can be read, added and removed there, never changed.
+    // Everything else is refused.
+    match /letterboxes/{box} {
+      match /letters/{id} {
+        allow read, delete: if isOurs(box);
+        allow create: if isOurs(box) && isId(id) && isLetter(request.resource.data);
+      }
+      match /media/{id} {
+        allow get, delete: if isOurs(box);
+        allow create: if isOurs(box) && isId(id) && isMedia(request.resource.data);
+      }
     }
 
     function isOurs(box) {
       return box == '__LETTERBOX__';
     }
 
-    // Letters are encrypted before they get here, so only their shape can be checked.
-    function isSealed(d) {
+    function isId(id) {
+      return id.matches('[0-9a-f-]{36}');
+    }
+
+    // Everything is encrypted before it gets here, so only its shape can be checked.
+    function isLetter(d) {
       return d.keys().hasOnly(['iv', 'data'])
         && d.iv is string && d.iv.size() == 16
-        && d.data is string && d.data.size() <= 8000;
+        && d.data is string && d.data.size() <= 40000;
+    }
+
+    function isMedia(d) {
+      return d.keys().hasOnly(['iv', 'data'])
+        && d.iv is bytes && d.iv.size() == 12
+        && d.data is bytes && d.data.size() <= 1000016;
     }
   }
 }
