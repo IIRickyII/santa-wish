@@ -1,8 +1,8 @@
 // Draws what the two of you send: letters, postcards, posters, wishes, stamps and envelopes.
 // Sizes are in cqw (hundredths of the piece's own width), so a sticker sits in the same spot on every screen.
-import { OCCASIONS } from './occasions.js';
-import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js';
-import { partIds } from './letterbox.js';
+import { OCCASIONS } from './occasions.js?v=5bc8d859e0';
+import { PAPERS, PENS, STAMPS, STICKERS } from './stickers.js?v=5bc8d859e0';
+import { partIds } from './letterbox.js?v=5bc8d859e0';
 
 export const LIMIT = 20;
 export const MOST_STICKERS = 150; // one locked letter has room for about this many

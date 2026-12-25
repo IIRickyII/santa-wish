@@ -51,6 +51,8 @@ You need Node 22 or newer and a Google account.
 
 The `private` folder is ignored by Git. Keep it that way.
 
+If you change the code, run `node stamp.mjs` before you publish. It gives all files the same version mark, so phones never mix old files with new ones.
+
 If the rules change in a later version, run `node setup.mjs --rules` and repeat the deploy command. Your links stay the same.
 
 ## Credits

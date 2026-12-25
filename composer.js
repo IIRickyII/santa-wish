@@ -1,11 +1,11 @@
 // Making something to send: you write, stick and stamp directly on the real thing.
-import { OCCASIONS, SANTA } from './occasions.js';
-import { FORMATS, LIMIT, MOST_MEDIA, buildPiece, dress, el, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js';
-import { layStickers, startSticking } from './sticking.js';
-import { showTools, startTools } from './tools.js';
-import { readMediaFile } from './media.js';
-import { planParts } from './letterbox.js';
-import { GLIDE, isCalm, settled, swap } from './motion.js';
+import { OCCASIONS, SANTA } from './occasions.js?v=5bc8d859e0';
+import { FORMATS, LIMIT, MOST_MEDIA, buildPiece, dress, el, fillMedia, fitAll, isTooFull, postmark, readLink, stamp, sticker } from './pieces.js?v=5bc8d859e0';
+import { layStickers, startSticking } from './sticking.js?v=5bc8d859e0';
+import { showTools, startTools } from './tools.js?v=5bc8d859e0';
+import { readMediaFile } from './media.js?v=5bc8d859e0';
+import { planParts } from './letterbox.js?v=5bc8d859e0';
+import { GLIDE, isCalm, settled, swap } from './motion.js?v=5bc8d859e0';
 
 const $ = (id) => document.getElementById(id);
 const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', place: '', price: '', link: '', stamp: OCCASIONS[occasion].stamp, stampArt: null,

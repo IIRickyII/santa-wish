@@ -1,5 +1,5 @@
 // Everything that talks to the database. Only encrypted data goes in or out.
-import { openPair, toBase64, fromBase64 } from './pair.js';
+import { openPair, toBase64, fromBase64 } from './pair.js?v=5bc8d859e0';
 
 const PART = 1_000_000; // the database holds at most 1 MB per record, so photos and videos are cut into parts
 const DAY = 86_400_000;

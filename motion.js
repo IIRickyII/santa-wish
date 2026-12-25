@@ -1,6 +1,6 @@
 // The post in motion. Opening and sending each read as one gesture, and a tap skips to the end.
-import { el, envelopeFront, sticker } from './pieces.js';
-import { OCCASIONS } from './occasions.js';
+import { el, envelopeFront, sticker } from './pieces.js?v=5bc8d859e0';
+import { OCCASIONS } from './occasions.js?v=5bc8d859e0';
 
 const OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const IN_OUT = 'cubic-bezier(0.77, 0, 0.175, 1)';

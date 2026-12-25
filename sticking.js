@@ -1,5 +1,5 @@
 // Moving stickers around on the paper: one finger moves, two fingers resize and turn.
-import { SHAPES, el, placeSticker, stickerFace, stickerName } from './pieces.js';
+import { SHAPES, el, placeSticker, stickerFace, stickerName } from './pieces.js?v=5bc8d859e0';
 
 const $ = (id) => document.getElementById(id);
 const clamp = (value, low, high) => Math.min(high, Math.max(low, value));

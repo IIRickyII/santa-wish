@@ -1,9 +1,9 @@
-import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js';
-import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js';
-import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js';
-import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js';
-import { makeFile, makeZips } from './download.js';
-import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js';
+import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js?v=5bc8d859e0';
+import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js?v=5bc8d859e0';
+import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js?v=5bc8d859e0';
+import { appear, layOver, makeFlippable, openEnvelope, rise, sendEnvelope, settled, shower, sink, swap } from './motion.js?v=5bc8d859e0';
+import { makeFile, makeZips } from './download.js?v=5bc8d859e0';
+import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js?v=5bc8d859e0';
 
 const $ = (id) => document.getElementById(id);
 
