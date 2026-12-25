@@ -87,7 +87,7 @@ function readSticker(raw) {
 }
 
 // Every stored file that belongs to something that was sent.
-export const filesOf = (raw) => [raw.media?.file, raw.media?.preview, raw.stampArt?.file, raw.paperArt?.file, ...(Array.isArray(raw.stickers) ? raw.stickers : []).map((one) => one?.art?.file), ...(raw.files ?? [])]
+export const filesOf = (raw) => [raw.media?.file, raw.media?.preview, raw.stampArt?.file, raw.paperArt?.file, ...(Array.isArray(raw.stickers) ? raw.stickers : []).map((one) => one?.art?.file), ...(Array.isArray(raw.files) ? raw.files : [])]
   .filter((plan) => parts(plan).length);
 
 // Letters from the first, Christmas-only version have type "wish" and none of the newer details.
@@ -101,7 +101,7 @@ export function readPost(raw, me) {
     occasion,
     title: string(raw.title),
     text: string(raw.type === 'wish' ? raw.wish : raw.text),
-    place: string(raw.place),
+    place: string(raw.place).replace(/\s+/g, ' ').trim(),
     price: within(raw.price, 0, 1e6, 0),
     link: string(raw.link),
     stamp: oneOf(raw.stamp, STAMPS, OCCASIONS[occasion].stamp),
@@ -195,13 +195,15 @@ export const envelopeFront = (post) => el('span', { className: 'envelope-front' 
     stamp(post.stamp, post.stampArt),
     postmark(post.at ?? new Date(), post.place)));
 
+export const isTooFull = (node) => node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1;
+
 // Shrinks text until it fits its box. The same text gives the same size on every screen.
 export function fit(node) {
   if (!node.isConnected) return;
   const [most, least] = node.dataset.fit.split(' ').map(Number);
   let size = most;
   do node.style.setProperty('--fit', size);
-  while ((node.scrollHeight > node.clientHeight + 1 || node.scrollWidth > node.clientWidth + 1) && (size -= 0.5) >= least);
+  while (isTooFull(node) && (size -= 0.4) >= least);
 }
 
 /* ---------- The piece itself ---------- */
@@ -229,6 +231,7 @@ export function fillMedia(box, url, video, quiet) {
   const node = video
     ? el('video', { src: url, playsInline: true, loop: quiet, muted: quiet, autoplay: quiet, controls: !quiet })
     : el('img', { src: url, alt: 'Attached picture', draggable: false });
+  if (video && quiet) node.addEventListener('loadeddata', () => node.play().catch(() => { node.controls = true; }), { once: true }); // phones saving power don't start by themselves
   node.addEventListener('error', () => box.replaceChildren(el('p', { className: 'media-note', textContent: `This device can’t show this ${video ? 'video' : 'picture'}.` })));
   box.replaceChildren(node);
 }
@@ -268,9 +271,9 @@ const builders = {
   postcard: (post, edit) => {
     const front = el('div', { className: 'face front surface' }, ...mediaBox(post, 'cover'));
     if (!post.media) front.append(lettering(OCCASIONS[post.occasion].lettering));
-    const place = words('place', post, edit, { label: 'Posted from', max: 24, hint: 'Your town', className: 'place-line' });
+    const place = words('place', post, edit, { label: 'Posted from', max: 24, hint: 'Your town', className: 'place-line', fitTo: '6.4 2.4' });
     const back = el('div', { className: 'face back' },
-      words('text', post, edit, { label: 'Your message', max: FORMATS.postcard.max, hint: 'Write your message here', className: 'hand message', fitTo: '6.4 3.6' }),
+      words('text', post, edit, { label: 'Your message', max: FORMATS.postcard.max, hint: 'Write your message here', className: 'hand message', fitTo: '6.4 1.6' }),
       el('div', { className: 'address' },
         stamp(post.stamp, post.stampArt), postmark(post.at ?? new Date(), post.place),
         ...(edit || post.place ? [el('div', { className: 'from-line' }, el('span', { textContent: 'Posted from' }), place)] : [])));
@@ -281,7 +284,7 @@ const builders = {
     el('div', { className: 'sheet surface' },
       ...(post.media ? mediaBox(post, 'cover') : [el('div', { className: 'motif' }, post.stampArt ? artImage(post.stampArt) : sticker(post.stamp))]),
       el('div', { className: 'poster-words' },
-        words('title', post, edit, { label: 'Headline', max: 60, hint: 'Your headline', className: 'headline', fitTo: '17 6' }),
+        words('title', post, edit, { label: 'Headline', max: 60, hint: 'Your headline', className: 'headline', fitTo: '17 2.4' }),
         ...(edit || post.text ? [words('text', post, edit, { label: 'Small print', max: FORMATS.poster.max, hint: 'A line underneath', className: 'small-print', fitTo: '5 2' })] : []))),
   ],
 };

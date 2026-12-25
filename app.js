@@ -1,9 +1,9 @@
-import { openLetterbox, newId, newPinnedId, isPinned, partIds } from './letterbox.js';
-import { OCCASIONS, comingUp, occasionOn } from './occasions.js';
+import { openLetterbox, newId, newPinnedId, partIds, timeOf } from './letterbox.js';
+import { OCCASIONS, comingUp, occasionOn, readUs } from './occasions.js';
 import { FORMATS, buildPiece, buildTile, el, envelopeFront, fetchArtWith, filesOf, fillMedia, fitAll, lettering, longDay, readPost } from './pieces.js';
 import { makeFlippable, openEnvelope, sendEnvelope, shower } from './motion.js';
 import { makeFile, makeZips } from './download.js';
-import { draft, filesToSend, isStarted, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js';
+import { draft, filesToSend, isStarted, isTouched, packDraft, rememberPlace, showComposer, startComposer, startDraft } from './composer.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -18,9 +18,9 @@ let box;
 const letters = new Map();
 const byAge = (x, y) => y.at - x.at;
 const every = (type) => [...letters.values()].filter((letter) => letter.type === type).sort(byAge);
-const us = () => every('us')[0] ?? {};
+const us = () => readUs(every('us')[0]);
 const them = me === 'a' ? 'b' : 'a';
-const nameOf = (person) => (us().names?.[person] ?? '').trim();
+const nameOf = (person) => us().names[person];
 const describe = (post) => `${FORMATS[post.format].name} ${post.mine ? 'to' : 'from'} ${nameOf(them) || 'them'}`;
 const readOne = (raw) => {
   const post = readPost(raw, me);
@@ -160,23 +160,34 @@ async function fetchEarlier() {
   $('earlier').hidden = reach === 0 || !await box.hasBefore(reach);
 }
 
-async function refresh() {
+// Usually only what is new is fetched. Now and then the last months are, to notice what the other one removed.
+let lookedAtAll = 0;
+async function refresh(pause = 3_600_000) {
   try {
+    const now = Date.now();
     const newest = Math.max(0, ...[...letters.values()].map((letter) => letter.at.getTime()));
-    const found = loaded && newest ? await box.since(newest) : await box.since(reach);
+    const everything = !newest || now - lookedAtAll > pause;
+    const from = Math.max(reach, now - MONTHS);
+    const found = await box.since(everything ? from : newest);
+    if (everything) {
+      const still = new Set(found.map(({ id }) => id));
+      for (const { id, at } of letters.values()) if (timeOf(id) >= from && at < now - 60_000 && !still.has(id)) letters.delete(id);
+      lookedAtAll = now;
+    }
     add(found);
     if (!loaded) {
       clearAbandoned();
       box.hasBefore(reach).then((more) => { $('earlier').hidden = !more; }, () => {});
     }
     loaded = true;
-    const now = [...letters.keys()].sort().join();
-    if (now !== shown || !now) render(); // leave the page alone when nothing arrived
-    shown = now;
+    const held = [...letters.keys()].sort().join();
+    if (held !== shown || !held) render(); // leave the page alone when nothing arrived
+    shown = held;
   } catch (error) {
-    $('status').textContent = error.status === 403
-      ? 'This link does not open any letters. Ask for a new one.'
-      : 'Your letters could not be fetched. Trying again shortly.';
+    $('status').textContent = {
+      403: 'This link does not open any letters. Ask for a new one.',
+      429: 'The letterbox has reached its free limit for today. It opens again tomorrow.',
+    }[error.status] ?? 'Your letters could not be fetched. Trying again shortly.';
     shown = '';
   }
 }
@@ -274,6 +285,7 @@ function remove(post) {
   $('confirm').showModal();
   $('confirm-yes').onclick = async () => {
     $('confirm-yes').disabled = true;
+    $('confirm-yes').textContent = 'Removing…';
     try {
       await box.remove(post.id, post.files);
       letters.delete(post.id);
@@ -284,6 +296,7 @@ function remove(post) {
       $('confirm-error').textContent = 'It could not be removed. Check your connection and try again.';
     } finally {
       $('confirm-yes').disabled = false;
+      $('confirm-yes').textContent = 'Remove';
     }
   };
 }
@@ -316,9 +329,14 @@ async function sendFiles(files, button) {
   }
   // Written down first, so the parts can be cleared away if the page is closed halfway.
   const plans = [...files.values()];
+  if (Date.now() - draft.listedAt > 43_200_000) { // after a day the parts may have been cleared away, so they are sent afresh
+    draft.listed = '';
+    draft.sent.clear();
+  }
   const listed = JSON.stringify(plans);
   if (draft.listed !== listed) {
     draft.listed = listed;
+    draft.listedAt = Date.now();
     draft.receipts.push(newId());
     draft.receiptSent = false;
   }
@@ -343,7 +361,7 @@ async function sendFiles(files, button) {
 
 // Clears parts of photos and videos that were never sent after all.
 function clearAbandoned() {
-  const kept = new Set([...letters.values()].filter(({ type }) => type !== 'upload').flatMap(filesOf).map(({ id }) => id));
+  const kept = new Set([...letters.values()].filter(({ type, at }) => type !== 'upload' || Date.now() - at < 86_400_000).flatMap(filesOf).map(({ id }) => id));
   for (const raw of every('upload')) {
     if (raw.from !== me || Date.now() - raw.at < 86_400_000) continue;
     box.remove(raw.id, filesOf(raw).filter(({ id }) => !kept.has(id)).flatMap(partIds)).then(() => letters.delete(raw.id), () => {});
@@ -363,6 +381,7 @@ $('composer').addEventListener('submit', async (event) => {
   const awake = await navigator.wakeLock?.request('screen').catch(() => null);
   try {
     const content = packDraft();
+    if (new TextEncoder().encode(JSON.stringify(content)).length > 28_000) throw friendly('That is more than one letter can hold. Take off a few stickers, or split it in two.');
     const files = filesToSend();
     await sendFiles(files, button);
     const id = idFor(content);
@@ -438,14 +457,21 @@ for (const id of Object.keys(birthdays)) {
   $(`birthday-${id}`).append(picker('day', 'Day', Array.from({ length: 31 }, (_, i) => i + 1)), picker('month', 'Month', months));
 }
 
+// What somebody is still filling in stays as it is when new post arrives.
+const typed = new Set();
+$('us-form').addEventListener('input', ({ target }) => typed.add(target.id));
+
 function renderUs() {
   const saved = us();
-  if (!$('us-form').contains(document.activeElement)) {
-    $('name-me').value = nameOf(me);
-    $('name-them').value = nameOf(them);
-    $('paid').checked = saved.paid === true;
-    for (const day of SHARED_DAYS) $(`date-${day}`).value = saved[day] ?? '';
-    for (const [id, person] of Object.entries(birthdays)) [$(`month-${id}`).value, $(`day-${id}`).value] = (saved[person] ?? '-').split('-');
+  const fill = (id, value) => { if (!typed.has(id) && document.activeElement !== $(id)) $(id).value = value; };
+  fill('name-me', nameOf(me));
+  fill('name-them', nameOf(them));
+  $('paid').checked = saved.paid;
+  for (const day of SHARED_DAYS) fill(`date-${day}`, saved[day]);
+  for (const [id, person] of Object.entries(birthdays)) {
+    const [month, day = ''] = saved[person].split('-');
+    fill(`month-${id}`, month);
+    fill(`day-${id}`, day);
   }
   const coming = comingUp(new Date(), saved, me, nameOf(them));
   const own = coming.filter(({ days, own: ours }) => ours && days === 0).map(({ name }) => name);
@@ -476,7 +502,12 @@ async function saveUs(content) {
 
 $('us-form').addEventListener('submit', async (event) => {
   event.preventDefault();
-  const content = { type: 'us', paid: us().paid === true, names: { [me]: $('name-me').value.trim(), [them]: $('name-them').value.trim() } };
+  if (!loaded) await refresh(); // or empty fields would replace the days saved earlier
+  if (!loaded) {
+    $('us-note').textContent = 'Your days have not been fetched yet. Check your connection and try again.';
+    return;
+  }
+  const content = { type: 'us', paid: us().paid, names: { [me]: $('name-me').value.trim(), [them]: $('name-them').value.trim() } };
   for (const day of SHARED_DAYS) content[day] = $(`date-${day}`).value;
   for (const [id, person] of Object.entries(birthdays)) {
     const [month, day] = [$(`month-${id}`).value, $(`day-${id}`).value];
@@ -491,6 +522,7 @@ $('us-form').addEventListener('submit', async (event) => {
   $('us-note').textContent = '';
   try {
     await saveUs(content);
+    typed.clear();
     render();
     $('us-note').textContent = 'Saved for both of you.';
   } catch {
@@ -570,7 +602,7 @@ $('keep-kinds').addEventListener('click', async ({ target }) => {
 async function showSpace() {
   try {
     const used = await box.mediaSize();
-    $('space').textContent = us().paid
+    $('space').textContent = !used ? 'No photos or videos yet. The free plan holds 1 GB of them, and letters take up almost nothing.' : us().paid
       ? `Your photos and videos take up ${inWords(used)}.`
       : `Your photos and videos take up ${inWords(used)} of the free 1 GB. Letters take up almost nothing.`;
   } catch {
@@ -579,9 +611,9 @@ async function showSpace() {
 }
 
 $('paid').addEventListener('change', async () => {
-  const { id, at, from, ...saved } = us();
   try {
-    await saveUs({ ...saved, type: 'us', paid: $('paid').checked });
+    if (!loaded) throw new Error('Nothing has been fetched yet');
+    await saveUs({ ...us(), type: 'us', paid: $('paid').checked });
     $('paid-note').textContent = 'Saved for both of you.';
     showSpace();
   } catch {
@@ -599,8 +631,8 @@ if (secret) {
   for (const name of ['letterbox', 'write', 'us']) {
     $(`show-${name}`).addEventListener('click', () => {
       $('sent-note').textContent = '';
-      if (name === 'write') write(today());
-      else show(name);
+      if (name === 'write' && view !== 'write' && !isTouched()) startDraft({ occasion: today() });
+      show(name);
     });
   }
   $('start').addEventListener('click', () => write(today()));
@@ -609,9 +641,9 @@ if (secret) {
   show('letterbox');
   await refresh();
   document.fonts.ready.then(() => { if (view === 'write') fitAll($('desk')); });
-  const refreshIfVisible = () => { if (!document.hidden && !reader.open) refresh(); };
-  document.addEventListener('visibilitychange', refreshIfVisible);
-  setInterval(refreshIfVisible, 30000);
+  const refreshIfVisible = (pause) => { if (!document.hidden && !reader.open) refresh(pause); };
+  document.addEventListener('visibilitychange', () => refreshIfVisible(300_000));
+  setInterval(refreshIfVisible, 60000); // every look counts towards the free limit
   addEventListener('beforeunload', (event) => { if (isStarted()) event.preventDefault(); });
 } else {
   look(occasionOn(new Date(), {}));

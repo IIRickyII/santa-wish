@@ -13,7 +13,7 @@ const press = (props, ...inside) => el('button', { type: 'button', ...props }, .
 const say = (text) => { $('compose-error').textContent = text; };
 
 function change(what) {
-  Object.assign(draft, what);
+  Object.assign(draft, what, { touched: true });
   drawPiece();
   showTools();
 }
@@ -336,6 +336,9 @@ function openTool(next) {
   $('tool-panels').hidden = !$('tool-tabs').querySelector('[aria-expanded="true"]');
 }
 
+const bringIn = (file) => (file.type.startsWith('video/') ? takeMedia(file) : take.sticker(file))
+  .catch((error) => say(error.friendly ? error.message : 'That picture could not be read. Try another one.'));
+
 export function startTools() {
   $('tool-stickers').append(shelf('sticker'));
   $('tool-words').append(...wordsPanel());
@@ -357,8 +360,17 @@ export function startTools() {
   // Pasting anywhere outside a text field sticks the picture on.
   document.addEventListener('paste', (event) => {
     const [copied] = event.clipboardData.files;
-    if ($('write').hidden || !copied?.type.startsWith('image/') || event.defaultPrevented) return;
+    if ($('write').hidden || $('composer').inert || !copied?.type.startsWith('image/') || event.defaultPrevented) return;
     event.preventDefault();
-    take.sticker(copied).catch((error) => say(error.friendly ? error.message : 'That picture could not be read. Try another one.'));
+    bringIn(copied);
+  });
+
+  // So does dropping it there. Dropped anywhere else, a file would otherwise replace the page and the letter with it.
+  document.addEventListener('dragover', (event) => event.preventDefault());
+  document.addEventListener('drop', (event) => {
+    if (event.target.closest?.('input, textarea') && !event.dataTransfer.files.length) return;
+    event.preventDefault();
+    const [dropped] = event.dataTransfer.files;
+    if (!$('write').hidden && !$('composer').inert && /^(image|video)\//.test(dropped?.type)) bringIn(dropped);
   });
 }

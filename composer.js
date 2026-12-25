@@ -1,6 +1,6 @@
 // Making something to send: you write, stick and stamp directly on the real thing.
 import { OCCASIONS, SANTA } from './occasions.js';
-import { FORMATS, LIMIT, buildPiece, el, fillMedia, fitAll, readLink, sticker } from './pieces.js';
+import { FORMATS, LIMIT, buildPiece, el, fillMedia, fitAll, isTooFull, postmark, readLink, sticker } from './pieces.js';
 import { layStickers, startSticking } from './sticking.js';
 import { showTools, startTools } from './tools.js';
 import { readMediaFile } from './media.js';
@@ -14,14 +14,17 @@ const blank = (occasion) => ({ format: 'letter', occasion, title: '', text: '', 
 export let draft = blank('everyday');
 let piece;
 
-export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.stickers.length || draft.media);
+export const isStarted = () => Boolean(draft.text.trim() || draft.title.trim() || draft.price.trim() || draft.link.trim() || draft.stickers.length || draft.media);
+// Also true when only the paper, pen or occasion was chosen.
+export const isTouched = () => isStarted() || Boolean(draft.touched);
 
 /* ---------- The desk ---------- */
 
 export function drawPiece() {
   $('compose-error').textContent = '';
   piece = buildPiece({ ...draft, mine: true, at: new Date() }, (name, value) => {
-    draft[name] = value;
+    draft[name] = name === 'place' ? value.replace(/\s+/g, ' ') : value;
+    if (name === 'place') piece.querySelector('.postmark').replaceWith(postmark(new Date(), draft.place.trim()));
     if (name === 'text') drawCount();
     piece.querySelector(`[name="${name}"]`)?.removeAttribute('aria-invalid');
   });
@@ -40,6 +43,11 @@ function drawCount() {
 
 function drawChoices() {
   for (const input of document.querySelectorAll('#composer input[type="radio"]')) input.checked = draft[input.name] === input.value;
+  // The chosen occasion may be far along the row.
+  const row = $('occasions');
+  const [box, chosen] = [row, row.querySelector('.choice:has(:checked)')].map((node) => node.getBoundingClientRect());
+  if (chosen.left < box.left || chosen.right > box.right) row.scrollLeft += chosen.left - box.left - (box.width - chosen.width) / 2;
+  if (chosen.top < box.top || chosen.bottom > box.bottom - 24) row.scrollTop += chosen.top - box.top - 4;
   $('media-remove').hidden = !draft.media;
   $('media-label').textContent = draft.media ? 'Change picture or video' : 'Add a photo, GIF or video';
   $('media-hint').hidden = !(draft.media?.video && (draft.format === 'postcard' || draft.format === 'poster'));
@@ -62,7 +70,7 @@ export function startDraft({ occasion, format, stamp: chosen }) {
 }
 
 export function rememberPlace(place) {
-  if (!draft.place && place) draft.place = place;
+  if (!draft.place && place && $('write').hidden) draft.place = place; // never behind somebody's back
 }
 
 export function showComposer() {
@@ -97,6 +105,8 @@ function findProblem() {
   } else if (!text && !media && !draft.stickers.length) {
     return ['text', `Your ${format} is still empty. Write something, or add a picture or sticker.`];
   }
+  const full = [...piece.querySelectorAll('[data-fit]')].find(isTooFull);
+  if (full) return [full.name, 'That is too many lines to fit. Put a few of them together.'];
   return null;
 }
 
@@ -175,6 +185,7 @@ export function startComposer({ look }) {
     if (target.type !== 'radio') return;
     const ownStamp = draft.stampArt || draft.stamp !== OCCASIONS[draft.occasion].stamp;
     draft[target.name] = target.value;
+    draft.touched = true;
     if (target.name === 'occasion' && !ownStamp) draft.stamp = OCCASIONS[target.value].stamp;
     redrawAll();
   });

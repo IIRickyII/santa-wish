@@ -34,7 +34,7 @@ async function readVideo(file) {
   const video = document.createElement('video');
   Object.assign(video, { muted: true, playsInline: true, preload: 'auto', src: url });
   try {
-    await until(video, 'loadeddata');
+    await until(video, 'loadedmetadata'); // iPhones hold the rest back until the video is played
   } catch {
     URL.revokeObjectURL(url);
     throw problem('This phone could not read that video. Try another one.');

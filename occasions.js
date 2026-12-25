@@ -36,12 +36,26 @@ const inYear = (year, text) => {
   const [month, day] = text.split('-').slice(-2).map(Number);
   return new Date(year, month - 1, day);
 };
+// What was saved under Us. Anything that isn't a name or a date is left out.
+export function readUs(raw) {
+  const match = (value, shape) => (typeof value === 'string' && shape.test(value) ? value : '');
+  const name = (value) => (typeof value === 'string' ? value.trim().slice(0, 24) : '');
+  return {
+    paid: raw?.paid === true,
+    names: { a: name(raw?.names?.a), b: name(raw?.names?.b) },
+    a: match(raw?.a, /^\d\d-\d\d$/),
+    b: match(raw?.b, /^\d\d-\d\d$/),
+    ...Object.fromEntries(Object.keys(SHARED).map((id) => [id, match(raw?.[id], /^\d{4}-\d\d-\d\d$/)])),
+  };
+}
+
+const hasBegun = (text, now) => Number(text.slice(0, 4)) <= now.getFullYear(); // a wedding can still be years away
 const isDay = (text, now) => Boolean(text) && inYear(now.getFullYear(), text).toDateString() === now.toDateString();
 
 // `dates` holds the shared days above, and the birthdays of a and b as MM-DD.
 export function occasionOn(now, dates) {
   if (isDay(dates.a, now) || isDay(dates.b, now)) return 'birthday';
-  if (Object.keys(SHARED).some((id) => isDay(dates[id], now))) return 'anniversary';
+  if (Object.keys(SHARED).some((id) => dates[id] && hasBegun(dates[id], now) && isDay(dates[id], now))) return 'anniversary';
   const [month, day] = [now.getMonth() + 1, now.getDate()];
   if ((month === 12 && day === 31) || (month === 1 && day <= 2)) return 'newyear';
   if (month === 12) return 'christmas';
@@ -59,7 +73,7 @@ export function comingUp(now, dates, me, theirName) {
   };
   const birthday = (text, name) => (text ? [{ occasion: 'birthday', stamp: 'cake', date: next(text), name, own: true }] : []);
   const shared = Object.entries(SHARED).filter(([id]) => dates[id]).map(([id, { name, since, stamp }]) => {
-    const date = next(dates[id]);
+    const date = hasBegun(dates[id], today) ? next(dates[id]) : inYear(Number(dates[id].slice(0, 4)), dates[id]);
     const years = date.getFullYear() - Number(dates[id].slice(0, 4));
     return { occasion: 'anniversary', stamp, date, name: years > 0 ? `${years} ${years === 1 ? 'year' : 'years'} ${since}` : name, own: true };
   });

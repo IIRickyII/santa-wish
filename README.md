@@ -15,6 +15,7 @@ It is a plain web page on GitHub Pages with a free Firebase database behind it. 
 - The key is in your two private links, after the `#`. Browsers never send that part to a server, and it is not in this repository.
 - The links also say which database to use. A copy of this repository connects to nothing until its owner makes links of their own.
 - When one of you opens something, the other can see that it was opened.
+- Photos are drawn afresh before they are sent, which leaves out hidden details such as where they were taken. GIFs and videos are sent exactly as they are, hidden details included.
 - Looking for free stickers or photos sends the word you type to [Iconify](https://iconify.design) or [Wikimedia Commons](https://commons.wikimedia.org). Pasting a link fetches the picture from that website. They can see your internet address, as any website can, but never a letter. What you choose is saved in your own letterbox, so the person who opens it contacts none of them.
 
 Treat the links like passwords: anyone who has one can read, add and remove everything. If you lose both, nothing can be recovered.

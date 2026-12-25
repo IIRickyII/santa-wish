@@ -74,7 +74,8 @@ async function drawSides(post, addMedia) {
       Object.assign(image.style, { width: `${node.offsetWidth}px`, height: `${node.offsetHeight}px` });
       copies[i].replaceWith(image);
     });
-    const page = new XMLSerializer().serializeToString(copy);
+    // Text copied from other programs can hold invisible signs that a drawing may not contain.
+    const page = new XMLSerializer().serializeToString(copy).replace(/[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]|\p{Surrogate}/gu, '');
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><foreignObject width="${width}" height="${height}"><style xmlns="http://www.w3.org/1999/xhtml">${css.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</style>${page}</foreignObject></svg>`;
     const picture = new Image();
     picture.src = await dataUrl(new Blob([svg], { type: 'image/svg+xml' }));

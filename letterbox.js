@@ -8,9 +8,9 @@ const DAY = 86_400_000;
 const timePrefix = (time) => time.toString(16).padStart(12, '0').replace(/^(.{8})/, '$1-');
 const idWith = (prefix) => `${prefix}-7${crypto.randomUUID().slice(15)}`;
 export const newId = () => idWith(timePrefix(Date.now()));
+export const timeOf = (id) => parseInt(id.slice(0, 13).replace('-', ''), 16);
 // Sorts after every other id, so it comes along with any "everything since" question.
 export const newPinnedId = () => idWith('ffffffff-ffff');
-export const isPinned = (id) => id.startsWith('ffffffff-ffff');
 
 // A file of any size is stored as numbered parts: one shared beginning, then the number of the part.
 export const planParts = (blob) => ({ id: newId(), count: Math.ceil(blob.size / PART) });
@@ -138,8 +138,9 @@ export async function openLetterbox(project, secret) {
     },
 
     async remove(id, mediaIds = []) {
+      // The letter goes last. If the connection drops, it is still there to be removed again and no part is left behind.
+      await eachOf(mediaIds, (part) => patiently(() => request(`/media/${part}`, { method: 'DELETE' })), 8);
       await request(`/letters/${id}`, { method: 'DELETE' });
-      await eachOf(mediaIds, (part) => patiently(() => request(`/media/${part}`, { method: 'DELETE' })).catch(() => {}), 8);
     },
   };
 }
